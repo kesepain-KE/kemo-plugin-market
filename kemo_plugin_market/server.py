@@ -246,8 +246,8 @@ def serve(
 ) -> None:
     """前台运行服务，直到收到 KeyboardInterrupt。"""
     if capability:
-        if bind != "127.0.0.1" or index_name != INDEX_NAME or package_dir != DEFAULT_PACKAGE_DIR:
-            raise ValueError("能力市场公网服务只允许回环与固定索引、包路径")
+        if bind not in {"127.0.0.1", "0.0.0.0"} or index_name != INDEX_NAME or package_dir != DEFAULT_PACKAGE_DIR:
+            raise ValueError("能力市场公网服务只允许回环或全接口监听，以及固定索引、包路径")
         root = root.absolute()
         plain_stat(root, directory=True)
     else:

@@ -226,3 +226,34 @@ def test_iter_allowed_paths(market_root: Path):
 
 def test_iter_allowed_paths_empty(market_root: Path):
     assert list(iter_allowed_paths(market_root)) == []
+
+
+@pytest.mark.parametrize("bind", ["127.0.0.1", "0.0.0.0"])
+def test_capability_server_accepts_explicit_bind(market_root: Path, bind: str):
+    from kemo_plugin_market.agent_contract import INDEX_NAME
+
+    (market_root / INDEX_NAME).write_text('{"schema_version": 1, "packages": []}\n', encoding="utf-8")
+    captured = []
+
+    class CapturedServer:
+        def __init__(self, address, handler):
+            captured.append(address)
+            self.server_address = address
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    ready = threading.Event()
+    serve(market_root, bind=bind, port=0, quiet=True, capability=True, ready=ready,
+          index_name=INDEX_NAME, server_factory=CapturedServer)
+    assert captured == [(bind, 0)]
+    assert ready.is_set()
+
+
+@pytest.mark.parametrize("bind", ["192.168.1.10", "::", "localhost"])
+def test_capability_server_rejects_other_binds(market_root: Path, bind: str):
+    with pytest.raises(ValueError, match="只允许回环或全接口"):
+        serve(market_root, bind=bind, capability=True)

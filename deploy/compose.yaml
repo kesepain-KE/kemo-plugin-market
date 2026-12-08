@@ -16,9 +16,9 @@ x-market: &market
     - /tmp:rw,noexec,nosuid,size=16m
   volumes:
     - market-data:/srv/kemo-capability-market
-  # The server's 1Panel raw firewall drops host-loopback traffic DNATed to
-  # container IPs. Host networking avoids that rule; every service still
-  # binds only 127.0.0.1 in application code.
+  # Host networking avoids the server's 1Panel raw firewall rule for
+  # loopback-to-container DNAT. Public explicitly binds all interfaces;
+  # admin and submit remain loopback-only in application code.
   network_mode: host
 
 services:
@@ -29,7 +29,7 @@ services:
 
   public:
     <<: *market
-    command: ["python", "-m", "kemo_plugin_market", "serve", "--root", "/srv/kemo-capability-market/public", "--port", "8099", "--quiet"]
+    command: ["python", "-m", "kemo_plugin_market", "serve", "--root", "/srv/kemo-capability-market/public", "--bind", "0.0.0.0", "--port", "8099", "--quiet"]
     depends_on:
       init:
         condition: service_completed_successfully
