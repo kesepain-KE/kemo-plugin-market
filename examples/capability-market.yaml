@@ -1,0 +1,4 @@
+# 复制为独立能力市场内容根的 market.yaml，或用 init --base-url 创建。
+base_url: https://market.example.com
+preview_per_hour: 10
+commit_per_hour: 5

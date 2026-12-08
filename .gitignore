@@ -29,3 +29,6 @@ Thumbs.db
 # 本地开发临时目录（永不发布）
 /开发临时目录/
 /开发文档/
+
+# 本机导出的发行 ZIP
+/kemo-market-publisher-*.zip

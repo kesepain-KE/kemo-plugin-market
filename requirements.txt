@@ -1,2 +1,4 @@
 PyYAML>=6.0
 packaging>=23.0
+pydantic>=2.7,<3
+jsonschema>=4.21,<5

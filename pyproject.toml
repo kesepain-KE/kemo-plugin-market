@@ -22,6 +22,8 @@ classifiers = [
 dependencies = [
     "PyYAML>=6.0",
     "packaging>=23.0",
+    "pydantic>=2.7,<3",
+    "jsonschema>=4.21,<5",
 ]
 
 [project.optional-dependencies]
@@ -35,7 +37,10 @@ Homepage = "https://github.com/kesepain-KE/kemo-plugin-market"
 Issues = "https://github.com/kesepain-KE/kemo-plugin-market/issues"
 
 [tool.setuptools]
-packages = ["kemo_plugin_market"]
+packages = ["kemo_plugin_market", "kemo_plugin_market.agent_contract"]
+
+[tool.setuptools.package-data]
+kemo_plugin_market = ["templates/*.html", "admin_assets/*", "contract-snapshot.yaml"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kemo_plugin_market.__version__" }
