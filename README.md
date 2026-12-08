@@ -5,261 +5,269 @@
 </p>
 
 <p align="center">
-  <strong>给 Kemo 网关的高级插件市场，提供索引生成与静态发布。</strong>
+  <strong>面向 Kemo 生态的能力市场发布与分发基础设施。</strong>
 </p>
 
 <p align="center">
-  把插件包目录变成一份网关能直接消费的索引，<br>
-  再用一个只读服务把它发布出去。
+  接收、校验并审核能力包，生成不可变的公网索引，<br>
+  让知识库、技能、工具、子智能体与超级工作流被稳定发现、审阅和安装。
 </p>
 
 <p align="center">
-  <a href="version.json"><img src="https://img.shields.io/badge/version-1.0.0-00a98f" alt="version 1.0.0"></a>
+  <a href="version.json"><img src="https://img.shields.io/badge/version-1.2.1-00a98f" alt="version 1.2.1"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-3776ab" alt="python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
+  <a href="deploy/README.md"><img src="https://img.shields.io/badge/guide-deployment-0ea5e9" alt="部署说明"></a>
 </p>
+
+> 只想先跑起来？[跳到快速开始](#快速开始)
 
 ---
 
-## 这个仓库解决什么问题
+## 能力被发布，也应当被审慎接住
 
-Kemo 网关的高级插件支持"插件源"：你在管理界面填一个索引地址，网关就去拉一份 JSON，把里面列出的插件展示成插件市场。索引本身是静态文件，但要让网关真正拉得动，有几条不太直观的硬约束：
+Kemo 的能力可以来自不同地方：一份长期维护的知识库、一个 skills 工作流、一组插件工具，或由多种组件组合而成的超级工作流。
 
-- 网关的 HTTP 客户端固定 `follow_redirects=False`，**任何 3xx 都会被判为源不可用**。GitHub Release 资产必然 302，所以不能直接当下载地址。
-- 索引条目是多一个字段就整源失效的严格结构（`extra="forbid"`），`sha256` 必须是小写、`version` 必须能被 PEP 440 解析。
-- 反向代理层如果把 404 渲染成自己的 HTML 再返回 200，网关只会报"索引不可用或格式无效"，排查方向会完全跑偏。
+真正困难的不是把文件传上去，而是让整个过程保持可信：
 
-这个仓库把这些约束做成代码与测试：索引怎么生成、服务怎么响应、反代要注意什么，都有对应实现和可执行的验证。
+- 这个包是什么，包含哪些组件？
+- 它会安装到哪里，需要哪些权限？
+- 当前版本是否已经审核，能否被覆盖？
+- 公网索引和下载内容是否一致？
+- 下架之后，用户还能不能拿到旧包？
 
-## 它做什么
+`kemo-plugin-market` 就是 Kemo 生态中负责这件事的发布台。它把投稿、静态校验、人工审核、版本发布和公网分发连成一条清晰链路，同时把安装留给用户自己的 Kemo Agent。
+
+它不是另一个智能体，也不接管 Kemo 的运行时。它是能力进入生态之前的一道发布关口。
+
+---
+
+## 它在 Kemo 生态中的位置
+
+```text
+维护者 / 第三方提交者
+        │
+        ▼
+投稿与管理服务 ──► 私有审核状态 ──► 不可变能力包
+        │                                  │
+        └──────────────────────► 原子构建公网索引
+                                           │
+                                           ▼
+                                  公网只读索引与 ZIP
+                                           │
+                                           │ HTTPS
+                                           ▼
+                                  用户的 Kemo Agent
+                                           │
+                                  预览 · 问卷 · 确认
+                                           │
+                                           ▼
+                                    用户自己的安装目录
+```
+
+三个进程各守一段边界：
+
+| 进程 | 职责 | 不做什么 |
+|---|---|---|
+| 管理服务 | 登录、上传预览、审核、发布、下架、诊断 | 不暴露公网，不执行包代码 |
+| 投稿服务 | 接收第三方投稿并返回脱敏回执 | 不读取审核状态，不返回他人投稿 |
+| 公网服务 | 只读分发 `kemo-index.json` 与索引引用的 ZIP | 不重定向、不列目录、不提供管理接口 |
+
+Kemo 主框架只通过 HTTP 读取索引，不 import 发布台代码，也不启动发布台进程。
+
+---
+
+## 它可以做什么
 
 | 能力 | 说明 |
 |---|---|
-| 索引生成 | 扫描 `packages/*.zip`，从包内 `plugin.yaml` 读 id / 名称 / 版本 / 说明，自动算 SHA-256，输出 `index.json` |
-| 结构校验 | 按网关的严格结构逐字段校验，未知字段、大写摘要、非法版本、重复条目在本地就拦下 |
-| 静态服务 | 只读服务，永不跳转、不列目录、只放行索引与插件包，索引改动实时生效 |
-| 端到端校验 | `verify` 直接对一个已发布地址做"索引可拉 + 结构合法 + 包可下 + 摘要一致"四步验证 |
-| 一键部署 | systemd 单元 + 安装脚本 + 反代片段，装完只监听回环，经反代对外 |
+| 八类能力包 | 知识库、子智能体、工具、技能、感知、拓展、消息路由与超级工作流 |
+| 静态合同校验 | 校验 ZIP 路径、组件清单、安装目标、问卷、权限、网络域与兼容范围 |
+| 人工审核 | 投稿与审核状态分离，审核通过不等于立即发布 |
+| 不可变版本 | 同一能力版本不可覆盖，历史版本与原始包体保留 |
+| 原子索引发布 | 先构建并校验，再切换公网索引；失败不破坏上一份可用索引 |
+| 公网只读分发 | 只服务当前索引引用的包，未被引用的包不能通过公网路由下载 |
+| 端到端验证 | 检查索引可读、条目合法、ZIP 可下载、摘要与包内清单一致 |
+| 三进程部署 | 管理、投稿与公网服务分离，提供 systemd、Nginx 与备份恢复示例 |
+
+发布台不安装依赖、不运行组件 Python、不执行安装钩子，也不对包行为作安全背书。SHA-256 保证分发字节一致，不证明作者身份或代码无害。
+
+---
 
 ## 快速开始
 
-### 安装
+需要 Python 3.10+。先在隔离目录体验，不要直接使用生产内容根。
+
+### 安装依赖并初始化
 
 ```bash
-git clone https://github.com/kesepain-KE/kemo-plugin-market.git
-cd kemo-plugin-market
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m kemo_plugin_market init --root ./market --base-url https://market.example.com
 ```
 
-### 准备市场内容根
+`base_url` 是用户 Kemo 能访问的 HTTPS 站点根地址。本地开发可先使用占位域名，正式发布前改为真实地址。
+
+### 启动三个服务
+
+分别打开三个终端：
 
 ```bash
-mkdir -p /srv/kemo-plugin-market/packages
-cp examples/market.yaml /srv/kemo-plugin-market/market.yaml
+# 公网只读服务，默认 127.0.0.1:8099
+python -m kemo_plugin_market serve --root ./market/public
+
+# 管理服务，默认 127.0.0.1:8100
+python -m kemo_plugin_market admin --root ./market --credentials ./admin.yaml
+
+# 投稿服务，默认 127.0.0.1:8101
+python -m kemo_plugin_market submit --root ./market
 ```
 
-编辑 `market.yaml`，把 `base_url` 改成外部实际能访问的站点根地址。
-
-### 放入插件包
-
-插件包必须符合 Kemo 高级插件 SDK v1：ZIP 根目录直接含 `plugin.yaml`，不要再套一层目录。用网关自带的 CLI 打包最稳：
-
-```bash
-python -m gateway.plugins check <插件目录>
-python -m gateway.plugins pack  <插件目录> dsh-model-system-1.1.3.zip
-cp dsh-model-system-1.1.3.zip /srv/kemo-plugin-market/packages/
-```
-
-### 生成索引
-
-```bash
-python -m kemo_plugin_market build --root /srv/kemo-plugin-market
-```
-
-输出会列出每个条目的 id、版本与摘要前缀，最后原子写入 `index.json`。
-
-想先看看会生成什么，用 `--dry-run`；只想验证不想落盘，用 `--check`。
-
-### 启动服务
-
-```bash
-python -m kemo_plugin_market serve --root /srv/kemo-plugin-market --port 8099
-```
-
-服务默认只监听 `127.0.0.1`。生产环境用 systemd：
-
-```bash
-sudo ./deploy/install.sh
-```
-
-### 接到反代
-
-把 `deploy/nginx-location.conf` 里的 `location` 放进对应 server 块。三条不能省的：
-
-```nginx
-proxy_intercept_errors off;   # 否则 404 被渲染成 HTML 200
-proxy_buffering off;          # 索引要实时生效
-# 不要 try_files 兜底，不要做目录索引
-```
-
-### 在网关里添加插件源
-
-管理界面填索引地址：
-
-```
-https://你的域名/index.json
-```
-
-如果地址是私网 IP 或 `localhost`，记得在同一条源配置里勾选"允许私网地址"。
-
-### 校验
-
-不用打开网关也能验证一遍：
-
-```bash
-python -m kemo_plugin_market verify --url https://你的域名
-```
-
-```
-[1] 索引可达 635 字节  https://你的域名/index.json
-[2] 结构合法，条目数 1
-[3] dsh-model-system v1.1.3 34979 字节 摘要一致
-
-通过：1 个条目全部可用
-```
-
-## 命令一览
-
-| 命令 | 作用 |
-|---|---|
-| `build` | 扫描插件包并生成索引 |
-| `build --check` | 只校验，不写盘 |
-| `build --dry-run` | 打印索引内容，不写盘 |
-| `serve` | 启动静态索引服务 |
-| `verify --url <地址>` | 对已发布的源做端到端校验 |
-
-## 索引格式
-
-```json
-{
-  "schema_version": 1,
-  "plugins": [
-    {
-      "id": "dsh-model-system",
-      "name": "DSH 模型系统",
-      "version": "1.1.3",
-      "url": "https://你的域名/packages/dsh-model-system-1.1.3.zip",
-      "sha256": "47c57bca…c51e",
-      "summary": "独立运行 DSH 模型生态插件…",
-      "author": "Kemo Gateway Local",
-      "category": "provider_extension",
-      "capabilities": ["llm"],
-      "compatibility": ">=2.0.0,<3.0.0"
-    }
-  ]
-}
-```
-
-字段约束与网关 `CatalogEntry` 一致：
-
-| 字段 | 必填 | 约束 |
-|---|---|---|
-| `id` | 是 | `^[a-z0-9][a-z0-9_-]{0,63}$` |
-| `name` | 是 | 1–100 字符 |
-| `version` | 是 | 合法 PEP 440，≤60 字符 |
-| `url` | 是 | HTTP(S) 直链，≤2000 字符，不能带 query / fragment / 凭据 |
-| `sha256` | 是 | 64 位小写十六进制，等于 ZIP 文件字节摘要 |
-| `summary` | 否 | ≤1000 字符 |
-| `author` | 否 | ≤200 字符 |
-| `category` | 否 | `model_account` / `cli_provider` / `provider_extension` |
-| `capabilities` | 否 | ≤32 项，每项 ≤100 字符 |
-| `compatibility` | 否 | ≤100 字符 |
-
-整体另外受两个上限约束：索引 ≤2 MiB，条目 ≤500 条。
-
-## 配置
-
-`market.yaml` 只描述"市场怎么发布"，不重复声明插件字段：
+管理凭据使用 YAML：
 
 ```yaml
-base_url: https://plugin-gateway.kesepain.com
-packages_dir: packages
-
-# 可选：按插件 id 覆盖清单里没有的市场元数据
-overrides:
-  some_plugin:
-    category: model_account
-    capabilities: [llm, tools]
-    summary: 覆盖清单里的说明
+token: 替换为足够随机的管理令牌
+session_secret: 替换为至少三十二字节的独立会话密钥
 ```
 
-`base_url` 里落下的每个包地址都拼成 `<base_url>/packages/<文件名>.zip`，所以**文件名就是下载地址的一部分**，改名后要重新 `build`。
+凭据权限设为 `0600`，不要提交到仓库、写进 URL 或输出到日志。生产环境由 systemd `LoadCredential` 提供，见[部署说明](deploy/README.md)。
 
-## 数据来源优先级
-
-```
-overrides 显式值  >  插件包 plugin.yaml  >  内置默认
-```
-
-- `capabilities` 未声明时，有 provider 的插件默认标 `llm`，没有的留空
-- `category` 未声明时用清单里的，再缺就落到 `provider_extension`
-- `compatibility` 取清单里的 `compatibility.gateway`，缺省 `>=2.0.0,<3.0.0`
-
-## 部署形态
-
-| 位置 | 源地址示例 | 私网开关 |
-|---|---|---|
-| 云服务器 + 域名 | `https://plugins.example.com/index.json` | 不需要 |
-| 内网服务器 | `http://192.168.1.10:8099/index.json` | 必须勾 |
-| 本机自测 | `http://127.0.0.1:8099/index.json` | 必须勾 |
-
-内网没有自签证书豁免（网关固定 `verify=True`），只能用 http。
-
-## 关于"只给自己用"
-
-网关的插件源配置**没有任何鉴权入口**：不能配自定义请求头，URL 里不能带 query 也不能带凭据。所以"只给自己"只能靠外部手段：
-
-- 反代层按来源 IP 白名单（家宽 IP 会变，变了就 403）
-- 用不可猜测的路径前缀
-- 干脆只放内网，不暴露公网
-
-索引里的 `sha256` 只保证"下载到的包和索引承诺的一致"，**不防索引本身被谁看到**。私有插件该保护的还得保护。
-
-## 开发
+### 生成并发布样例
 
 ```bash
-pip install -e ".[dev]"
-pytest -q
+python examples/build_sample.py field-notes-1.0.0.zip
 ```
 
-测试不依赖网关仓库，本地按 SDK v1 的包结构造最小插件包即可运行。
+打开 `http://127.0.0.1:8100/admin/`，上传样例 ZIP，完成审核后再明确发布。也可以把同一 ZIP 提交到 `http://127.0.0.1:8101/submit/`，体验第三方投稿流程。
+
+### 验证分发结果
+
+保持公网服务运行：
+
+```bash
+python -m kemo_plugin_market verify --local --url http://127.0.0.1:8099/kemo-index.json
+```
+
+`--local` 只用于隔离验收。公网必须使用真实 HTTPS 地址，且不能带 `--local`。
+
+---
+
+## 管理台
+
+管理台围绕真实的发布过程组织：
+
+- **概览**：待审核队列、最近活动与索引健康；
+- **投稿审核**：查看包摘要、组件、权限、网络域、问卷预览与提交者信息；
+- **能力包**：按包查看历史版本、发布状态与下架操作；
+- **索引与诊断**：构建、验证、日志与存储检查；
+- **设置**：发布地址、投稿限流与基础配置。
+
+审核详情使用独立页面。所有写操作要求登录会话、CSRF 和当前状态 revision；已发布版本不能原地编辑或覆盖。
+
+---
+
+## 合同与消费方
+
+当前默认面向 Kemo Agent 2.1 的能力市场合同：
+
+- 公网索引：`kemo-index.json`，顶层包含 `schema_version` 与 `packages[]`；
+- 包清单：ZIP 中的 `kemo-package.json`；
+- 组件包：`components/*.zip`；
+- 普通问卷与密钥问卷分开声明；
+- 密钥只能写入包专属的 `private/` 数据目录。
+
+[合同快照](kemo_plugin_market/contract-snapshot.yaml) 记录了消费端源文件的 SHA-256。快照建立时这些 Agent 文件尚未被 Git 跟踪，因此 `source_commit` 为空；不能把发布台仓库 HEAD 当成消费方来源提交。
+
+本仓库 CI 使用本地样例与黄金索引。提供匹配的 Agent 工作树后，可额外执行消费端联调：
+
+```bash
+KEMO_AGENT_SOURCE=/path/to/kemo-agent python -m pytest tests/test_agent_integration.py
+```
+
+---
+
+## 旧网关兼容模式
+
+原有的 `plugin.yaml`、`plugins[]` 与 `index.json` 仍受支持，但必须显式使用 `--mode legacy`。旧模式面向 `kemo-adapter-api` 的高级插件市场，不与 Agent 能力市场共用内容根或发布状态。
+
+完整命令、索引格式与部署边界见[旧网关兼容说明](docs/legacy-gateway.md)。
+
+---
 
 ## 项目结构
 
-```
+```text
 kemo_plugin_market/
-├── schema.py      索引条目与文档的校验规则
-├── manifest.py    从 ZIP 读取 plugin.yaml
-├── config.py      market.yaml 解析
-├── builder.py     扫描 → 生成索引
-├── server.py      静态只读服务
-└── cli.py         命令行入口
+├── agent_contract/     Agent 能力包、组件与索引的静态合同
+├── capability.py       审核状态、不可变包与原子发布
+├── intake.py           投稿、预览、回执与限流配置
+├── publisher_http.py   管理服务与投稿服务
+├── public_verify.py    公网索引、下载与包体验证
+├── server.py           公网只读服务
 deploy/
-├── install.sh            一键安装
-├── kemo-market.service   systemd 单元
-└── nginx-location.conf   反代片段
-tests/                    结构、生成、服务三层测试
+├── install.sh          安装与覆盖升级
+├── kemo-market-*.service 三进程 systemd 单元
+├── nginx-location.conf 反向代理示例
+└── pack.py             发行包构建
+examples/
+└── build_sample.py     样例能力包生成器
+tests/                  合同、审核、发布、部署与消费端联调测试
 ```
 
-## 相关项目
+测试不依赖真实服务或真实用户。开发方式：
 
-| 项目 | 说明 |
-|---|---|
-| [kemo-agent](https://github.com/kesepain-KE/kemo-agent) | 智物智能体框架本体 |
-| [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api) | Kemo 网关，插件市场的消费方 |
-| [kemo-graph](https://github.com/kesepain-KE/kemo-graph) | 本地知识图谱基础设施 |
-| [kemo-agent-app](https://github.com/kesepain-KE/kemo-agent-app) | 安卓端应用 |
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
 
-## 许可
+---
 
-[Apache-2.0](LICENSE)
+## Kemo 生态
+
+`kemo-plugin-market` 不是一座孤岛。它与几个独立维护的项目协作，各自守住清晰的边界：
+
+- [kemo-agent](https://github.com/kesepain-KE/kemo-agent)
+
+  面向新一代个人智能基础设施的本地多用户 Agent Runtime。它消费能力市场索引，负责向用户展示、收集问卷并完成本地安装。
+
+- [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api)
+
+  Kemo 统一模型网关。旧网关插件市场模式仍可作为它的高级插件源。
+
+- [kemo-graph](https://github.com/kesepain-KE/kemo-graph)
+
+  面向 Kemo 生态的本地图谱与检索基础设施。其知识库能力可以通过能力包进入用户工作空间。
+
+- [kemo-agent-app](https://github.com/kesepain-KE/kemo-agent-app)
+
+  kemo-agent 的 Android 生态客户端，通过桥接通道使用对话、任务、文件与运行状态。
+
+它们可以分别独立使用，也可以在同一套个人智能基础设施中各司其职。
+
+---
+
+## 当前状态与边界
+
+当前版本 **1.2.1**。正常覆盖升级已实现代码暂存校验、整体替换、旧代码备份和失败回滚；生产升级仍需维护窗口。
+
+发布台静态校验能力包结构，不是恶意代码沙箱。第三方投稿不代表官方背书，安装前仍应审阅权限与来源。
+
+生产部署、备份恢复、投稿开放与凭据管理见[部署说明](deploy/README.md)。
+
+---
+
+## 主要维护者
+
+[@kesepain](https://github.com/kesepain-KE)
+
+---
+
+## 参与贡献
+
+欢迎提交问题、使用反馈、文档改进与功能建议。提交 Pull Request 前请说明变更目的、影响范围与验证方式。
+
+---
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](LICENSE) 开源。

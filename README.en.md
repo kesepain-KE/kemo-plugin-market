@@ -5,259 +5,269 @@
 </p>
 
 <p align="center">
-  <strong>Index generation and static publishing for the Kemo gateway plugin market.</strong>
+  <strong>Capability publication and distribution infrastructure for the Kemo ecosystem.</strong>
 </p>
 
 <p align="center">
-  Turn a directory of plugin packages into an index the gateway can consume,<br>
-  then serve it from a small read-only service.
+  Receive, validate and review capability packages, produce immutable public indexes,<br>
+  and make knowledge, skills, tools, agents and workflows discoverable and installable.
 </p>
 
 <p align="center">
-  <a href="version.json"><img src="https://img.shields.io/badge/version-1.0.0-00a98f" alt="version 1.0.0"></a>
+  <a href="version.json"><img src="https://img.shields.io/badge/version-1.2.1-00a98f" alt="version 1.2.1"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-3776ab" alt="python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green.svg" alt="license"></a>
+  <a href="deploy/README.md"><img src="https://img.shields.io/badge/guide-deployment-0ea5e9" alt="deployment guide"></a>
 </p>
+
+> Just want to run it? [Jump to quick start](#quick-start)
 
 ---
 
-## The problem this solves
+## Capabilities should be published, and carefully received
 
-The Kemo gateway lets you point a "plugin source" at an index URL. The gateway fetches that JSON and renders whatever it lists as a plugin marketplace. The index itself is just a static file, but several non-obvious constraints decide whether the gateway can actually consume it:
+Kemo capabilities can come from many places: a maintained knowledge base, a skills workflow, a set of plugin tools, or a super workflow composed of several components.
 
-- The gateway's HTTP client is pinned to `follow_redirects=False`, so **any 3xx marks the source as unavailable**. GitHub Release assets always 302, which rules them out as download URLs.
-- Index entries use a strict schema where a single extra field invalidates the whole source (`extra="forbid"`). `sha256` must be lowercase, and `version` must parse as PEP 440.
-- If the reverse proxy renders its own HTML for a 404 and returns 200, the gateway only reports "index unavailable or malformed" and points you in the wrong direction entirely.
+The hard part is not uploading a file. It is keeping the whole process trustworthy:
 
-This repository turns those constraints into code and tests: how the index is built, how the service must respond, and what the reverse proxy must not do.
+- What is this package, and which components does it contain?
+- Where will it install, and which permissions does it need?
+- Has this version been reviewed, and can it be overwritten?
+- Does the public index match the downloaded bytes?
+- After unpublishing, can users still obtain the old package?
+
+`kemo-plugin-market` handles this publication boundary for Kemo. It connects submission, static validation, human review, versioned publication and public distribution, while leaving installation to the user's own Kemo Agent.
+
+It is not another agent and does not take over the Kemo runtime. It is a release gate before capabilities enter the ecosystem.
+
+---
+
+## Its place in the Kemo ecosystem
+
+```text
+Maintainers / third-party submitters
+        │
+        ▼
+Submission and admin services ──► Private review state ──► Immutable packages
+        │                                                        │
+        └──────────────────────────────────────► Atomic index build
+                                                             │
+                                                             ▼
+                                                Public read-only index and ZIPs
+                                                             │
+                                                             │ HTTPS
+                                                             ▼
+                                                    User's Kemo Agent
+                                                             │
+                                                Preview · Questions · Confirm
+                                                             │
+                                                             ▼
+                                               User's own installation directory
+```
+
+Three processes maintain separate boundaries:
+
+| Process | Responsibility | What it does not do |
+|---|---|---|
+| Admin | Login, upload preview, review, publish, unpublish, diagnostics | Never public; never executes package code |
+| Submit | Accept third-party submissions and return redacted receipts | Never reads review state or other submissions |
+| Public | Read-only `kemo-index.json` and referenced ZIP distribution | Never redirects, lists directories or exposes admin routes |
+
+The Kemo framework only reads the index over HTTP. It neither imports publisher code nor starts publisher processes.
+
+---
 
 ## What it does
 
 | Capability | Description |
 |---|---|
-| Index generation | Scans `packages/*.zip`, reads id / name / version / summary from each `plugin.yaml`, computes SHA-256, writes `index.json` |
-| Schema validation | Validates every field against the gateway's strict shape — unknown fields, uppercase digests, invalid versions and duplicates are rejected locally |
-| Static service | Read-only; never redirects, never lists directories, only serves the index and packages, changes take effect immediately |
-| End-to-end verification | `verify` runs a published URL through four checks: index reachable, structure valid, package downloadable, digest matches |
-| One-command deploy | systemd unit, install script and reverse-proxy snippet; binds to loopback only |
+| Eight package kinds | Knowledge, subagents, tools, skills, senses, expansions, message routes and super workflows |
+| Static contract validation | ZIP paths, component manifests, installation targets, questions, permissions, network domains and compatibility |
+| Human review | Submission and publication are separate; approval does not publish automatically |
+| Immutable versions | A released version cannot be overwritten; history and source packages remain available |
+| Atomic publication | Build and validate first, then switch the public index; failure preserves the last usable index |
+| Public-only distribution | Only packages referenced by the current index can be downloaded through public routes |
+| End-to-end verification | Index readability, entry validation, ZIP download, digest and package manifest checks |
+| Three-process deployment | Separate admin, submission and public services with systemd, Nginx and backup examples |
+
+The publisher does not install dependencies, run component Python, execute installation hooks, or certify package behavior. SHA-256 proves byte consistency, not authorship or safety.
+
+---
 
 ## Quick start
 
-### Install
+Python 3.10+ is required. Start in an isolated directory rather than a production content root.
+
+### Install dependencies and initialize
 
 ```bash
-git clone https://github.com/kesepain-KE/kemo-plugin-market.git
-cd kemo-plugin-market
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m kemo_plugin_market init --root ./market --base-url https://market.example.com
 ```
 
-### Prepare the market root
+`base_url` is the HTTPS site root reachable by user Kemo instances. A placeholder domain is sufficient for local development; replace it before publication.
+
+### Start the three services
+
+Use three separate terminals:
 
 ```bash
-mkdir -p /srv/kemo-plugin-market/packages
-cp examples/market.yaml /srv/kemo-plugin-market/market.yaml
+# Public read-only service, 127.0.0.1:8099 by default
+python -m kemo_plugin_market serve --root ./market/public
+
+# Admin service, 127.0.0.1:8100 by default
+python -m kemo_plugin_market admin --root ./market --credentials ./admin.yaml
+
+# Submission service, 127.0.0.1:8101 by default
+python -m kemo_plugin_market submit --root ./market
 ```
 
-Edit `market.yaml` and set `base_url` to the publicly reachable site root.
-
-### Drop in plugin packages
-
-Packages must follow Kemo Advanced Plugin SDK v1: `plugin.yaml` sits at the ZIP root, with no extra directory level. Packaging through the gateway's own CLI is safest:
-
-```bash
-python -m gateway.plugins check <plugin-dir>
-python -m gateway.plugins pack  <plugin-dir> dsh-model-system-1.1.3.zip
-cp dsh-model-system-1.1.3.zip /srv/kemo-plugin-market/packages/
-```
-
-### Build the index
-
-```bash
-python -m kemo_plugin_market build --root /srv/kemo-plugin-market
-```
-
-It lists each entry's id, version and digest prefix, then writes `index.json` atomically. Use `--dry-run` to preview, or `--check` to validate without writing.
-
-### Run the service
-
-```bash
-python -m kemo_plugin_market serve --root /srv/kemo-plugin-market --port 8099
-```
-
-It binds to `127.0.0.1` only. For production:
-
-```bash
-sudo ./deploy/install.sh
-```
-
-### Wire up the reverse proxy
-
-Place the `location` block from `deploy/nginx-location.conf` into the relevant server block. Three lines are mandatory:
-
-```nginx
-proxy_intercept_errors off;   # otherwise a 404 becomes an HTML 200
-proxy_buffering off;          # the index must be live
-# no try_files fallback, no directory index
-```
-
-### Add the source in the gateway
-
-Enter the index URL in the admin UI:
-
-```
-https://your-domain/index.json
-```
-
-For private IPs or `localhost`, tick "allow private network" on that source.
-
-### Verify
-
-You can validate without opening the gateway:
-
-```bash
-python -m kemo_plugin_market verify --url https://your-domain
-```
-
-```
-[1] index reachable: 635 bytes  https://your-domain/index.json
-[2] structure valid, 1 entries
-[3] dsh-model-system v1.1.3 34979 bytes, digest matches
-
-OK: 1 entry usable
-```
-
-## Commands
-
-| Command | Purpose |
-|---|---|
-| `build` | Scan packages and generate the index |
-| `build --check` | Validate only, write nothing |
-| `build --dry-run` | Print the index, write nothing |
-| `serve` | Start the static index service |
-| `verify --url <url>` | End-to-end check of a published source |
-
-## Index format
-
-```json
-{
-  "schema_version": 1,
-  "plugins": [
-    {
-      "id": "dsh-model-system",
-      "name": "DSH Model System",
-      "version": "1.1.3",
-      "url": "https://your-domain/packages/dsh-model-system-1.1.3.zip",
-      "sha256": "47c57bca…c51e",
-      "summary": "Runs DSH model ecosystem plugins…",
-      "author": "Kemo Gateway Local",
-      "category": "provider_extension",
-      "capabilities": ["llm"],
-      "compatibility": ">=2.0.0,<3.0.0"
-    }
-  ]
-}
-```
-
-Field constraints mirror the gateway's `CatalogEntry`:
-
-| Field | Required | Constraint |
-|---|---|---|
-| `id` | yes | `^[a-z0-9][a-z0-9_-]{0,63}$` |
-| `name` | yes | 1–100 chars |
-| `version` | yes | valid PEP 440, ≤60 chars |
-| `url` | yes | HTTP(S) direct link, ≤2000 chars, no query / fragment / credentials |
-| `sha256` | yes | 64 lowercase hex chars, the ZIP file's byte digest |
-| `summary` | no | ≤1000 chars |
-| `author` | no | ≤200 chars |
-| `category` | no | `model_account` / `cli_provider` / `provider_extension` |
-| `capabilities` | no | ≤32 items, ≤100 chars each |
-| `compatibility` | no | ≤100 chars |
-
-Two additional limits apply to the whole document: ≤2 MiB and ≤500 entries.
-
-## Configuration
-
-`market.yaml` only describes how the market is published, never what a plugin is:
+Admin credentials use YAML:
 
 ```yaml
-base_url: https://plugin-gateway.kesepain.com
-packages_dir: packages
-
-# Optional: per-plugin overrides for market metadata
-overrides:
-  some_plugin:
-    category: model_account
-    capabilities: [llm, tools]
-    summary: overrides the manifest summary
+token: replace-with-a-strong-random-admin-token
+session_secret: replace-with-an-independent-secret-of-at-least-32-bytes
 ```
 
-Each package URL is assembled as `<base_url>/packages/<filename>.zip`, so **the filename is part of the download URL** — rename a package and rebuild.
+Set the file mode to `0600`. Never commit credentials, put them in URLs, or print them to logs. Production systemd units provide them through `LoadCredential`; see [deployment and backup](deploy/README.md).
 
-## Field precedence
-
-```
-explicit overrides  >  package plugin.yaml  >  built-in defaults
-```
-
-- `capabilities` defaults to `llm` when the plugin exposes a provider, otherwise empty
-- `category` comes from the manifest, falling back to `provider_extension`
-- `compatibility` uses the manifest's `compatibility.gateway`, defaulting to `>=2.0.0,<3.0.0`
-
-## Deployment shapes
-
-| Location | Example source URL | Private network flag |
-|---|---|---|
-| Cloud + domain | `https://plugins.example.com/index.json` | not needed |
-| Internal server | `http://192.168.1.10:8099/index.json` | required |
-| Local testing | `http://127.0.0.1:8099/index.json` | required |
-
-Self-signed certificates will not work on internal hosts: the gateway pins `verify=True`.
-
-## On "private use only"
-
-The gateway's plugin source configuration exposes **no authentication hooks**: no custom headers, no query strings, no credentials in the URL. Keeping a market private therefore depends on external measures:
-
-- an IP allowlist at the reverse proxy (residential IPs change, and you get a 403)
-- an unguessable path prefix
-- keeping it off the public internet entirely
-
-The `sha256` in the index guarantees that a downloaded package matches what the index promised. It does **not** protect the index from being read.
-
-## Development
+### Generate and publish the example
 
 ```bash
-pip install -e ".[dev]"
-pytest -q
+python examples/build_sample.py field-notes-1.0.0.zip
 ```
 
-The tests do not depend on the gateway repository; they construct minimal SDK v1 packages locally.
+Open `http://127.0.0.1:8100/admin/`, upload the ZIP, complete review, then explicitly publish it. The same ZIP can be submitted at `http://127.0.0.1:8101/submit/` to try the third-party flow.
+
+### Verify distribution
+
+Keep the public service running:
+
+```bash
+python -m kemo_plugin_market verify --local --url http://127.0.0.1:8099/kemo-index.json
+```
+
+`--local` is only for isolated validation. Public verification requires a real HTTPS URL without `--local`.
+
+---
+
+## Admin workspace
+
+The admin workspace follows the actual publication process:
+
+- **Overview**: pending queue, recent activity and index health;
+- **Submissions**: package summary, components, permissions, network domains, question preview and submitter details;
+- **Packages**: version history, publication state and unpublish actions;
+- **Index and diagnostics**: builds, verification, logs and storage checks;
+- **Settings**: publication URL, submission rate limits and basic configuration.
+
+Review details use a dedicated page. Every write requires a session, CSRF token and current state revision. Published versions cannot be edited or overwritten in place.
+
+---
+
+## Contract and consumer
+
+The default contract targets the Kemo Agent 2.1 capability market:
+
+- Public index: `kemo-index.json` with `schema_version` and `packages[]`;
+- Package manifest: `kemo-package.json` inside the ZIP;
+- Component packages: `components/*.zip`;
+- Separate normal and secret question schemas;
+- Secrets restricted to the package-specific `private/` data directory.
+
+The [contract snapshot](kemo_plugin_market/contract-snapshot.yaml) records SHA-256 hashes of consumer sources. Those Agent files were untracked when the snapshot was created, so `source_commit` is empty. The publisher HEAD is not a consumer source commit.
+
+CI uses local samples and a golden index. With a matching Agent checkout, run the consumer integration separately:
+
+```bash
+KEMO_AGENT_SOURCE=/path/to/kemo-agent python -m pytest tests/test_agent_integration.py
+```
+
+---
+
+## Legacy gateway mode
+
+The original `plugin.yaml`, `plugins[]` and `index.json` remain supported through explicit `--mode legacy`. That mode serves the `kemo-adapter-api` advanced plugin market and must not share a content root or publication state with the Agent market.
+
+See [legacy gateway compatibility](docs/legacy-gateway.md) for commands, index format and deployment boundaries.
+
+---
 
 ## Layout
 
-```
+```text
 kemo_plugin_market/
-├── schema.py      entry and document validation
-├── manifest.py    read plugin.yaml from a ZIP
-├── config.py      market.yaml parsing
-├── builder.py     scan → generate index
-├── server.py      static read-only service
-└── cli.py         command line entry point
+├── agent_contract/     Static Agent package, component and index contracts
+├── capability.py       Review state, immutable packages and atomic publication
+├── intake.py           Submissions, previews, receipts and rate-limit settings
+├── publisher_http.py   Admin and submission services
+├── public_verify.py    Public index, download and package verification
+├── server.py           Public read-only service
 deploy/
-├── install.sh            one-command install
-├── kemo-market.service   systemd unit
-└── nginx-location.conf   reverse proxy snippet
-tests/                    schema, builder and server tests
+├── install.sh           Installation and in-place upgrades
+├── kemo-market-*.service  Three-process systemd units
+├── nginx-location.conf Reverse proxy example
+└── pack.py             Release package builder
+examples/
+└── build_sample.py     Sample capability package builder
+tests/                   Contract, review, publication, deployment and consumer tests
 ```
 
-## Related projects
+Tests do not require real services or real users.
 
-| Project | Description |
-|---|---|
-| [kemo-agent](https://github.com/kesepain-KE/kemo-agent) | The agent framework itself |
-| [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api) | The Kemo gateway that consumes this market |
-| [kemo-graph](https://github.com/kesepain-KE/kemo-graph) | Local knowledge graph infrastructure |
-| [kemo-agent-app](https://github.com/kesepain-KE/kemo-agent-app) | Android client |
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+---
+
+## Kemo ecosystem
+
+`kemo-plugin-market` is not an island. It works with several independently maintained projects while keeping clear boundaries:
+
+- [kemo-agent](https://github.com/kesepain-KE/kemo-agent)
+
+  A local multi-user Agent runtime for personal intelligent infrastructure. It consumes the market index, presents capabilities, collects answers and installs locally.
+
+- [kemo-adapter-api](https://github.com/kesepain-KE/kemo-adapter-api)
+
+  The unified Kemo model gateway. Legacy plugin-market mode can still serve as its advanced plugin source.
+
+- [kemo-graph](https://github.com/kesepain-KE/kemo-graph)
+
+  Local graph and retrieval infrastructure for Kemo. Its knowledge capabilities can be distributed as capability packages.
+
+- [kemo-agent-app](https://github.com/kesepain-KE/kemo-agent-app)
+
+  The Android client for kemo-agent, using bridge channels for conversations, tasks, files and runtime state.
+
+Each project can be used independently or as part of the same personal intelligent infrastructure.
+
+---
+
+## Current status and boundaries
+
+Current version: **1.2.1**. In-place upgrades now stage and validate code, replace the complete tree, retain a code backup and roll back on failure. Production upgrades still require a maintenance window.
+
+The publisher validates package structure; it is not a malicious-code sandbox. Third-party submission is not an official endorsement. Review permissions and sources before installation.
+
+See [deployment and backup](deploy/README.md) for production deployment, recovery, submission exposure and credential management.
+
+---
+
+## Maintainer
+
+[@kesepain](https://github.com/kesepain-KE)
+
+---
+
+## Contributing
+
+Issues, feedback, documentation improvements and feature proposals are welcome. Explain the purpose, scope and validation of each pull request.
+
+---
 
 ## License
 
-[Apache-2.0](LICENSE)
+This project is licensed under the [Apache License 2.0](LICENSE).
