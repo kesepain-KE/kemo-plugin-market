@@ -252,7 +252,7 @@ Current version: **1.2.1**. In-place upgrades now stage and validate code, repla
 
 The publisher validates package structure; it is not a malicious-code sandbox. Third-party submission is not an official endorsement. Review permissions and sources before installation.
 
-See [deployment and backup](deploy/README.md) for production deployment, recovery, submission exposure and credential management.
+See [deployment and backup](deploy/README.md) for production deployment, recovery, submission exposure and credential management. Ubuntu servers with Docker can use the [Docker Compose deployment](deploy/docker.md).
 
 ---
 

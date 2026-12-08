@@ -252,7 +252,7 @@ python -m pytest -q
 
 发布台静态校验能力包结构，不是恶意代码沙箱。第三方投稿不代表官方背书，安装前仍应审阅权限与来源。
 
-生产部署、备份恢复、投稿开放与凭据管理见[部署说明](deploy/README.md)。
+生产部署、备份恢复、投稿开放与凭据管理见[部署说明](deploy/README.md)；已有 Docker 的 Ubuntu 服务器可使用 [Docker Compose 部署](deploy/docker.md)。
 
 ---
 

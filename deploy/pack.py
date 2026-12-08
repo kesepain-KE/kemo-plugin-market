@@ -20,6 +20,8 @@ _CODE = (
 _CODE_FILES = (f"{PACKAGE}/contract-snapshot.yaml", "requirements.txt")
 _DOCS = ("README.md", "README.en.md", "LICENSE", "CHANGELOG.md", "pyproject.toml", "version.json",
          "deploy/install.sh", "deploy/pack.py", "deploy/README.md", "deploy/nginx-location.conf",
+         "deploy/Dockerfile", "deploy/compose.yaml", "deploy/.env.example", ".dockerignore", "deploy/secrets/admin.yaml.example",
+         "deploy/docker.md",
          "deploy/kemo-market.service", "deploy/kemo-market-public.service", "deploy/kemo-market-admin.service",
          "deploy/kemo-market-submit.service", "docs/legacy-gateway.md", "examples/market.yaml", "examples/capability-market.yaml",
          "examples/build_sample.py", "examples/kemo-index.sample.json")

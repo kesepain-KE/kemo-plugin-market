@@ -1,0 +1,61 @@
+name: kemo-market-publisher
+
+x-market: &market
+  image: kemo-market-publisher:1.2.1
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m
+  volumes:
+    - market-data:/srv/kemo-capability-market
+  # The server's 1Panel raw firewall drops host-loopback traffic DNATed to
+  # container IPs. Host networking avoids that rule; every service still
+  # binds only 127.0.0.1 in application code.
+  network_mode: host
+
+services:
+  init:
+    <<: *market
+    command: ["python", "-m", "kemo_plugin_market", "init", "--root", "/srv/kemo-capability-market", "--base-url", "${MARKET_BASE_URL:?MARKET_BASE_URL is required}"]
+    restart: "no"
+
+  public:
+    <<: *market
+    command: ["python", "-m", "kemo_plugin_market", "serve", "--root", "/srv/kemo-capability-market/public", "--port", "8099", "--quiet"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  admin:
+    <<: *market
+    profiles: ["admin"]
+    command: ["python", "-m", "kemo_plugin_market", "admin", "--root", "/srv/kemo-capability-market", "--port", "8100", "--credentials", "/run/secrets/market_admin_yaml"]
+    secrets:
+      - market_admin_yaml
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  submit:
+    <<: *market
+    profiles: ["submit"]
+    command: ["python", "-m", "kemo_plugin_market", "submit", "--root", "/srv/kemo-capability-market", "--port", "8101", "--quiet"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+volumes:
+  market-data:
+    name: kemo-market-publisher-data
+
+secrets:
+  market_admin_yaml:
+    file: ../secrets/admin.yaml

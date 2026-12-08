@@ -32,3 +32,11 @@ Thumbs.db
 
 # 本机导出的发行 ZIP
 /kemo-market-publisher-*.zip
+
+# Docker 部署的本地配置与真实凭据（只提交示例）
+.env
+**/.env
+secrets/*
+deploy/secrets/*
+!secrets/*.example
+!deploy/secrets/*.example
