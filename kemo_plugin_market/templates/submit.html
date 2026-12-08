@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kemo · 能力包投稿</title>
+  <link rel="icon" href="/submit/assets/favicon.svg">
+  <link rel="stylesheet" href="/submit/assets/admin.css">
+  <link rel="stylesheet" href="/submit/assets/publisher.css">
+  <script defer src="/submit/assets/market-ui.js"></script>
+  <script defer src="/submit/assets/submit.js"></script>
+</head>
+<body class="market-publisher">
+  <main class="market-submit panel">
+    <header>
+      <div class="market-brand">
+        <img class="market-mark" src="/submit/assets/favicon.svg" alt="" width="34" height="34">
+        <div><strong>Kemo</strong><small>能力市场</small></div>
+      </div>
+      <h1>投稿能力包</h1>
+      <p class="muted" id="policy">请选择含 <code>kemo-package.json</code> 的 ZIP，最大 16 MiB。发布台只做静态校验，不执行组件代码。</p>
+      <p class="muted">不要上传密钥、真实凭据、数据库或本机运行数据。静态校验通过不代表包行为安全，也不等于审核通过。</p>
+    </header>
+    <form class="market-form" id="preview-form">
+      <label class="field market-drop">选择 ZIP 文件<input name="package" type="file" accept=".zip,application/zip" required></label>
+      <div class="market-check" id="validation" role="status">尚未选择能力包。</div>
+      <div class="actions"><button class="btn" type="submit" id="preview">校验 ZIP</button></div>
+    </form>
+    <form class="market-form" id="submission-form">
+      <h2>提交信息</h2>
+      <label class="field">昵称<input name="name" maxlength="120" required autocomplete="nickname"></label>
+      <label class="field">联系方式（仅审核员可见）<input name="contact" maxlength="254" required></label>
+      <label class="field">说明<textarea name="note" maxlength="2000" required></textarea></label>
+      <div class="actions"><button class="btn primary" type="submit" id="commit" disabled>确认投稿</button></div>
+      <p id="submission-message" role="status"></p>
+    </form>
+    <section class="market-check" aria-labelledby="receipt-title">
+      <h2 id="receipt-title">投稿回执</h2>
+      <p class="muted">请保存回执 ID。任何知道该 ID 的人都能查询此投稿的公开状态。</p>
+      <form class="actions" id="receipt-form">
+        <label class="field market-grow">回执 ID<input name="receipt" autocomplete="off" pattern="sub-[a-f0-9]{32}" required></label>
+        <button class="btn" type="submit">查看状态</button>
+      </form>
+      <p id="receipt-status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

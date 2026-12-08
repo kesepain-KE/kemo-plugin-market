@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{CSRF_TOKEN}}">
+<link rel="icon" href="/admin/assets/favicon.svg" type="image/svg+xml">
+<title>Kemo Plugin Market · 管理端</title>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+<script src="/admin/assets/admin.js" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar" id="sidebar" aria-label="管理端导航">
+  <div class="brand"><div class="mark">K</div><div><strong>Plugin Market</strong><small>Kemo · 管理端</small></div></div>
+  <div class="nav-label">市场运营</div>
+  <button class="nav-item active" data-page="overview"><span class="nav-icon">▦</span>概览</button>
+  <button class="nav-item" data-page="packages"><span class="nav-icon">▣</span>插件包<span class="count" id="navCount">0</span></button>
+  <button class="nav-item" data-page="upload"><span class="nav-icon">↥</span>上传插件</button>
+  <div class="nav-label">系统</div>
+  <button class="nav-item" data-page="config"><span class="nav-icon">⚙</span>市场配置</button>
+  <button class="nav-item" data-page="release"><span class="nav-icon">⇪</span>发布与校验</button>
+  <button class="nav-item" data-page="logs"><span class="nav-icon">☷</span>运行日志</button>
+  <div class="sidebar-foot"><b id="sideMode">本机管理模式</b><span id="sideBind">仅本机回环</span> · <span id="sideRevision">revision -</span></div>
+</aside>
+<main class="main">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" aria-label="打开导航">☰</button>
+  <div class="crumb">Kemo Plugin Market / <b id="crumb">概览</b></div>
+  <div class="top-actions"><span class="badge outline hide-mobile" id="sessionBadge"><span class="dot"></span>未登录</span><button class="icon-btn" id="themeBtn" aria-label="切换深浅色主题">◐</button><button class="btn small" id="logoutBtn" hidden>退出</button></div>
+</header>
+<div class="content">
+<section class="page" id="page-overview">
+  <div class="page-head"><div><h1>市场概览</h1><p>管理插件包、市场元数据与索引发布。公网只读服务与管理端相互独立。</p></div><div class="actions"><button class="btn" data-go="release">校验线上源</button><button class="btn primary" data-go="upload">上传插件</button></div></div>
+  <div class="notice"><span>ⓘ</span><div><strong>公网服务与管理端分离</strong><br>公网仍由只读服务提供索引和 ZIP；管理操作仅在本机管理端完成。</div></div>
+  <div class="stats">
+    <div class="stat"><span>索引条目</span><strong id="statPublished">-</strong><small id="statPublishedNote">当前已发布版本</small></div>
+    <div class="stat"><span>待发布</span><strong id="statPending">-</strong><small>已登记但未进入索引</small></div>
+    <div class="stat"><span>异常 / 下架</span><strong id="statProblem">-</strong><small id="statProblemNote">异常包与已下架包</small></div>
+    <div class="stat"><span>最近构建</span><strong id="statBuild" class="stat-text">-</strong><small id="statBuildNote">尚未构建</small></div>
+  </div>
+  <div class="grid-2">
+    <div class="panel"><div class="panel-head"><h2>最近插件</h2><div class="right"><button class="btn ghost small" data-go="packages">查看全部 →</button></div></div><div class="table-wrap"><table><thead><tr><th>插件</th><th>版本</th><th>状态</th><th>大小</th><th></th></tr></thead><tbody id="overviewRows"></tbody></table></div></div>
+    <div class="panel"><div class="panel-head"><h2>发布状态</h2></div><div class="panel-body">
+      <div class="section"><h3>索引文件</h3><p id="indexStateText">尚未构建</p><span class="badge outline" id="indexBadge">index.json</span></div>
+      <div class="section"><h3>市场地址</h3><p class="mono" id="overviewBaseUrl">-</p><button class="btn small" data-go="config">编辑配置</button></div>
+      <div class="section"><h3>最近构建</h3><p id="overviewLastBuild">尚未构建</p><button class="btn small" data-go="release">查看发布页</button></div>
+    </div></div>
+  </div>
+</section>
+
+<section class="page" id="page-packages" hidden>
+  <div class="page-head"><div><h1>插件包管理</h1><p>查看市场内容根中的 ZIP、索引状态与包元数据。下架保留本地文件，删除会移除文件。</p></div><div class="actions"><button class="btn" id="refreshPackages">刷新</button><button class="btn primary" data-go="upload">上传插件</button></div></div>
+  <div class="panel"><div class="panel-body">
+    <div class="toolbar"><div class="search"><input id="packageSearch" aria-label="搜索插件" placeholder="搜索名称、ID 或作者…"></div><select id="categoryFilter" aria-label="按分类筛选"><option value="">全部分类</option><option>model_account</option><option>cli_provider</option><option>provider_extension</option></select><select id="statusFilter" aria-label="按状态筛选"><option value="">全部状态</option><option value="published">已发布</option><option value="pending">待发布</option><option value="unlisted">已下架</option><option value="error">异常</option><option value="missing">文件缺失</option><option value="unregistered">未登记</option></select></div>
+    <div class="table-wrap"><table><thead><tr><th>插件</th><th>版本</th><th>分类</th><th>大小</th><th>安装日期</th><th>状态</th><th></th></tr></thead><tbody id="packageRows"></tbody></table></div>
+    <div class="footer-note" id="resultCount">显示 0 个插件包</div>
+  </div></div>
+</section>
+
+<section class="page" id="page-upload" hidden>
+  <div class="page-head"><div><h1>上传插件</h1><p>先校验并预览 ZIP，再写入市场内容根。上传不会自动发布索引。</p></div></div>
+  <div class="grid-2"><div class="panel"><div class="panel-head"><h2>选择插件包</h2><span class="badge outline">ZIP · 最大 16 MiB</span></div><div class="panel-body">
+    <div class="upload" id="dropZone"><div class="upload-icon">↥</div><b>拖入 ZIP，或点击选择文件</b><p>ZIP 根目录必须直接包含 plugin.yaml</p><button class="btn primary" id="chooseFile">选择文件</button><input type="file" id="fileInput" accept=".zip,application/zip" hidden></div>
+    <div class="divider"></div><div class="field"><label for="uploadFilename">当前文件</label><input id="uploadFilename" value="未选择文件" readonly></div>
+    <div id="uploadError" hidden class="notice notice-error"><span>!</span><div id="uploadErrorText"></div></div>
+    <div id="uploadResult" hidden><div class="notice notice-inline"><span>✓</span><div><strong>包校验通过</strong><br><span id="uploadResultText"></span></div></div><div class="divider"></div><button class="btn primary w-full" id="commitUpload">确认写入待发布区</button><p class="help help-mt">确认后写入 packages/，还需在「发布与校验」页面构建索引。</p></div>
+  </div></div><div class="panel"><div class="panel-head"><h2>上传前检查</h2></div><div class="panel-body"><ul class="checklist"><li><span class="check">✓</span>根目录包含 plugin.yaml</li><li><span class="check">✓</span>ID 与版本符合网关约束</li><li><span class="check">✓</span>文件大小与 ZIP 结构合法</li><li><span class="check">✓</span>无重复 ID / 版本</li><li><span class="check">✓</span>SHA-256 已计算</li></ul><div class="divider"></div><p class="help">服务端只解析 ZIP 内的 plugin.yaml，不执行包内代码，也不安装依赖。</p></div></div></div>
+</section>
+
+<section class="page" id="page-config" hidden>
+  <div class="page-head"><div><h1>市场配置</h1><p>编辑 market.yaml 中的发布配置。保存后需要重新构建索引才会生效。</p></div><div class="actions"><button class="btn" id="resetConfig">重置</button><button class="btn primary" id="saveConfig">保存配置</button></div></div>
+  <div class="grid-2"><div class="panel"><div class="panel-head"><h2>发布设置</h2></div><div class="panel-body"><div class="form-grid">
+    <div class="field full"><label for="baseUrl">外部站点地址</label><input id="baseUrl" value=""><span class="help">索引中的 ZIP 地址将基于此地址生成，不能包含凭据、查询参数或 fragment。</span></div>
+    <div class="field"><label for="packagesDir">插件包目录</label><input id="packagesDir" value="packages" readonly><span class="help">管理端不允许切换已有发布状态的目录。</span></div><div class="field"><label for="configIndexUrl">当前索引地址</label><input id="configIndexUrl" value="" readonly></div>
+    <div class="field full"><label for="overrides">市场元数据覆盖（JSON）</label><textarea id="overrides" spellcheck="false" placeholder='{"plugin_id": {"category": "model_account", "summary": "覆盖说明"}}'></textarea><span class="help">只允许 category、capabilities、summary、author、compatibility 五个字段。</span></div>
+  </div><div class="divider"></div><div class="section"><h3>发布规则</h3><p>新包先进入待发布区；下架保留 ZIP，但必须重新构建索引后才会从公网移除。</p><span class="badge outline">只构建已上架且摘要有效的包</span></div><div id="configError" hidden class="notice notice-error"><span>!</span><div id="configErrorText"></div></div></div></div>
+  <div class="panel"><div class="panel-head"><h2>发布地址</h2></div><div class="panel-body"><div class="source"><div class="avatar">索引</div><div class="grow"><b>当前市场索引</b><code id="sideIndexUrl">-</code><div class="source-state">由 base_url 自动生成</div></div></div><div class="notice notice-top"><span>ⓘ</span><div>本仓库只发布一个市场，不管理多个上游索引源。地址由 base_url 统一生成。</div></div></div></div></div>
+</section>
+
+<section class="page" id="page-release" hidden>
+  <div class="page-head"><div><h1>发布与校验</h1><p>构建确定性索引，原子替换 index.json，再对线上地址执行端到端校验。</p></div><div class="actions"><button class="btn" id="checkBtn">仅校验</button><button class="btn primary" id="buildBtn">构建并发布</button></div></div>
+  <div class="notice"><span>ⓘ</span><div><strong>发布前检查</strong><br><span id="releaseNotice">正在读取状态…</span></div></div>
+  <div class="release"><div class="step"><small>01</small><b>包校验</b><span>清单、摘要与重复条目</span></div><div class="step"><small>02</small><b>生成索引</b><span>确定性排序与大小检查</span></div><div class="step"><small>03</small><b>原子发布</b><span>临时文件写入后替换</span></div></div>
+  <div class="grid-2"><div class="panel"><div class="panel-head"><h2>本次构建预览</h2><span class="badge outline" id="buildBadge">未构建</span></div><div class="panel-body"><div id="buildResult"><div class="empty"><b>尚未执行构建</b>点击「构建并发布」后显示结果。</div></div></div></div>
+  <div class="panel"><div class="panel-head"><h2>线上端到端校验</h2></div><div class="panel-body"><div class="field"><label for="verifyUrl">校验地址</label><input id="verifyUrl" value=""><span class="help">可填索引地址或站点根地址；默认使用 base_url。</span></div><div class="divider"></div><button class="btn w-full" id="verifyBtn">校验线上源</button><div id="verifyResult" class="result-lines" hidden></div></div></div></div>
+</section>
+
+<section class="page" id="page-logs" hidden>
+  <div class="page-head"><div><h1>运行日志</h1><p>记录上传、校验、构建、发布、下架与删除操作。敏感值不会写入日志。</p></div><div class="actions"><button class="btn" id="exportLogs">导出日志</button></div></div>
+  <div class="panel"><div class="panel-body"><div class="toolbar"><div class="search"><input id="logSearch" aria-label="搜索日志" placeholder="搜索操作、插件 ID 或结果…"></div><select id="logLevel" aria-label="日志级别"><option value="">全部级别</option><option>INFO</option><option>WARN</option><option>ERROR</option></select></div><div class="log" id="logList"></div><div class="footer-note" id="logCount">最近 100 条日志</div></div></div>
+</section>
+</div>
+</main>
+</div>
+
+<div class="drawer-backdrop" id="drawerBackdrop"></div><aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle"><div class="drawer-head"><div class="avatar" id="drawerAvatar">PK</div><h2 id="drawerTitle">插件详情</h2><button class="icon-btn" id="closeDrawer" aria-label="关闭详情">×</button></div><div class="drawer-body" id="drawerBody"></div></aside>
+<div class="modal-backdrop" id="modalBackdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><h2 id="modalTitle">确认操作</h2><button class="icon-btn" id="closeModal" aria-label="关闭弹窗">×</button></div><div class="modal-body" id="modalBody"></div><div class="modal-error" id="modalError" hidden></div><div class="modal-foot"><button class="btn" id="cancelModal">取消</button><button class="btn primary" id="confirmModal">确认</button></div></div></div>
+
+<div class="modal-backdrop" id="loginBackdrop"><div class="modal login-modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle"><div class="modal-head"><h2 id="loginTitle">登录管理端</h2></div><div class="modal-body"><p class="muted">输入部署时设置的管理令牌。令牌只从环境变量读取，不会写入页面或日志。</p><div class="field"><label for="loginToken">管理令牌</label><input id="loginToken" type="password" autocomplete="current-password" placeholder="KEMO_MARKET_ADMIN_TOKEN"></div><div class="modal-error" id="loginError" hidden></div></div><div class="modal-foot"><button class="btn primary" id="loginBtn">登录</button></div></div></div>
+
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>

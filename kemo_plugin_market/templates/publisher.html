@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="market-csrf" content="{{CSRF_TOKEN}}">
+  <title>Kemo · 能力市场发布台</title>
+  <link rel="icon" href="/admin/assets/favicon.svg">
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+  <link rel="stylesheet" href="/admin/assets/publisher.css">
+  <script defer src="/admin/assets/market-ui.js"></script>
+  <script defer src="/admin/assets/publisher.js"></script>
+</head>
+<body class="market-publisher">
+  <main class="market-login panel" id="login" hidden>
+    <div class="panel-body">
+      <img class="market-mark" src="/admin/assets/favicon.svg" alt="" width="34" height="34">
+      <h1>能力市场发布台</h1>
+      <p class="muted">此管理台仅用于本机或 SSH 隧道访问。</p>
+      <form id="login-form" class="market-form">
+        <label class="field">管理令牌<input name="token" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary" type="submit">登录</button>
+      </form>
+      <p id="login-message" role="status"></p>
+    </div>
+  </main>
+  <div class="market-shell" id="work" hidden>
+    <aside class="market-rail" id="market-rail">
+      <div class="market-brand">
+        <img class="market-mark" src="/admin/assets/favicon.svg" alt="" width="34" height="34">
+        <div><strong>Kemo</strong><small>能力市场发布台</small></div>
+      </div>
+      <nav aria-label="功能导航" id="market-nav">
+        <a href="/admin/overview" data-page="overview">概览</a>
+        <a href="/admin/submissions" data-page="submissions">投稿审核</a>
+        <a href="/admin/packages" data-page="packages">能力包</a>
+        <a href="/admin/diagnostics" data-page="diagnostics">索引与诊断</a>
+        <a href="/admin/settings" data-page="settings">设置</a>
+      </nav>
+      <footer class="market-version muted">发布台 {{VERSION}}</footer>
+    </aside>
+    <main class="market-main" id="market-main">
+      <header class="market-top">
+        <button class="btn market-menu" id="menu" type="button" aria-controls="market-rail" aria-expanded="false">菜单</button>
+        <span class="badge" id="environment">本机 / SSH 隧道</span>
+        <span class="badge" id="top-index">○ 读取索引</span>
+        <span class="market-admin">管理员</span>
+        <button class="btn small" id="logout" type="button">退出</button>
+      </header>
+      <p class="market-feedback" id="feedback" role="status"></p>
+      <div id="content" aria-busy="true"><p class="muted">正在读取…</p></div>
+    </main>
+  </div>
+  <noscript><p class="market-login">请启用 JavaScript 使用管理台。</p></noscript>
+
+  <dialog id="upload" aria-labelledby="upload-title">
+    <div class="market-dialog">
+      <header class="market-dialog-head"><h2 id="upload-title">上传能力包</h2><button class="btn small" type="button" data-close>关闭</button></header>
+      <form id="upload-form" class="market-form">
+        <label class="field market-drop">选择 ZIP（≤16 MiB）<input type="file" name="package" accept=".zip,application/zip" required></label>
+        <div class="market-check muted" id="upload-result">校验后查看组件、权限与注意事项。</div>
+        <p role="status" id="upload-message"></p>
+        <footer class="actions">
+          <button class="btn" type="submit" id="upload-preview">校验 ZIP</button>
+          <button class="btn primary" type="button" id="upload-commit" disabled>确认进入待审核</button>
+        </footer>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <div class="market-dialog">
+      <h2 id="confirm-title">确认操作</h2>
+      <div id="confirm-body"></div>
+      <p role="status" id="confirm-message"></p>
+      <div class="actions">
+        <button class="btn" type="button" data-close autofocus>取消</button>
+        <button class="btn primary" type="button" id="confirm-go">确认</button>
+      </div>
+    </div>
+  </dialog>
+
+  <template id="overview">
+    <header class="market-page-head"><div><h1>概览</h1><p class="muted">处理待审核投稿，确认公网索引是否可用。</p></div>
+      <button class="btn primary" type="button" data-upload>上传能力包</button></header>
+    <section class="market-metrics" aria-label="关键指标"></section>
+    <div class="market-overview-grid">
+      <section class="panel"><header class="panel-head"><h2>待审核队列</h2>
+        <a class="btn small" href="/admin/submissions?status=pending">查看全部</a></header><div id="pending"></div></section>
+      <section class="panel"><header class="panel-head"><h2>最近活动</h2>
+        <a class="btn small" href="/admin/diagnostics#activity">日志</a></header><div id="recent"></div></section>
+    </div>
+    <section class="panel market-health"><header class="panel-head"><h2>索引健康</h2>
+      <a class="btn small" href="/admin/diagnostics">进入诊断</a></header><div class="panel-body" id="health"></div></section>
+  </template>
+</body>
+</html>
