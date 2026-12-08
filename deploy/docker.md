@@ -36,13 +36,13 @@ curl -fsS http://127.0.0.1:8099/kemo-index.json
 
 `init` 是一次性任务，负责创建内容根结构并生成初始索引。Compose 数据卷 `kemo-market-publisher-data` 保存状态、投稿、包体与公网索引，重建容器不会删除数据。
 
-默认公网只读服务显式绑定 `0.0.0.0:8099`，可由局域网或 WireGuard 直接访问；公网可达性取决于路由器端口转发。当前 Compose 使用 `network_mode: host`，由应用自身控制绑定；这样可避开服务器 1Panel 对“宿主回环 DNAT 到容器 IP”流量的 raw 防火墙丢弃规则。host 网络会削弱容器网络隔离。管理端与投稿端默认不启动，且应用代码仍只允许它们绑定回环：
+默认公网只读服务显式绑定 `0.0.0.0:8099`，可由局域网或 WireGuard 直接访问；公网可达性取决于路由器端口转发。当前 Compose 使用 `network_mode: host`，由应用自身控制绑定；这样可避开服务器 1Panel 对“宿主回环 DNAT 到容器 IP”流量的 raw 防火墙丢弃规则。host 网络会削弱容器网络隔离。管理端与投稿端默认不启动；本部署配置显式绑定 `0.0.0.0:8100` 和 `0.0.0.0:8101`，仅应在可信局域网或受保护的反代后使用：
 
 ```bash
-# 管理端：仅回环 8100，建议通过 SSH 隧道访问
+# 管理端：全接口 8100，使用强管理令牌，不要直接暴露到公网
 docker compose -f deploy/compose.yaml --env-file .env --profile admin up -d
 
-# 投稿端：仅回环 8101，公网反代确认后再开放
+# 投稿端：全接口 8101，公网开放前需配置 HTTPS 反代与防滥用措施
 docker compose -f deploy/compose.yaml --env-file .env --profile submit up -d
 ```
 
@@ -57,7 +57,7 @@ docker compose -f deploy/compose.yaml --env-file .env --profile submit up -d
 - `no-new-privileges:true`
 - 非 root 用户 `10001`
 - 仅 `/tmp` 可写 tmpfs
-- 回环端口绑定
+- Compose 中的三个服务均显式绑定 `0.0.0.0`；命令行默认值仍为回环，公网暴露由部署者负责
 
 需要更强隔离时，沿用 systemd 部署，或将 public 改为独立只读卷/账号。
 

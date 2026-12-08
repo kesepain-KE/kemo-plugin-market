@@ -195,6 +195,23 @@ def test_failed_unpublish_retains_live_index_receipt_and_rebuild_repairs(market)
     assert restarted.inbox.receipt(ident)["status"] == "unpublished"
 
 
+@pytest.mark.parametrize("bind", ["127.0.0.1", "0.0.0.0"])
+def test_admin_and_submit_accept_explicit_bind(market, tmp_path, bind):
+    credentials = tmp_path / "admin.yaml"
+    credentials.write_text(f"token: {TOKEN}\nsession_secret: {'s' * 40}\n", encoding="utf-8")
+    with (listener(serve_publisher, market.root, bind=bind, credentials_path=credentials) as admin_port,
+          listener(serve_submit, market.root, bind=bind) as submit_port):
+        assert Client(admin_port).call("/admin/")[0] == 200
+        assert Client(admin_port).call("/admin/api/overview")[0] == 401
+        assert Client(submit_port).call("/submit/")[0] == 200
+
+
+@pytest.mark.parametrize("fn", [serve_publisher, serve_submit])
+def test_publisher_services_reject_other_binds(market, fn):
+    with pytest.raises(StoreError, match="只允许监听 127.0.0.1 或 0.0.0.0"):
+        fn(market.root, bind="192.168.1.10")
+
+
 def test_three_http_services_auth_privacy_routes_and_verified_release(market, tmp_path):
     credentials = tmp_path / "admin.yaml"
     credentials.write_text(f"token: {TOKEN}\nsession_secret: {'s' * 40}\n", encoding="utf-8")

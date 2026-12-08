@@ -152,8 +152,8 @@ class JsonHandler(BaseHTTPRequestHandler):
 
 
 def serve_http(handler, *, bind, port, ready, server_factory):
-    if bind != "127.0.0.1":
-        raise StoreError("invalid_bind", "服务只允许监听 127.0.0.1")
+    if bind not in {"127.0.0.1", "0.0.0.0"}:
+        raise StoreError("invalid_bind", "服务只允许监听 127.0.0.1 或 0.0.0.0")
     with server_factory((bind, port), handler) as httpd:
         print(f"{handler.server_version} 监听 {bind}:{httpd.server_address[1]}", flush=True)
         if ready is not None:

@@ -16,7 +16,7 @@
     <div class="panel-body">
       <img class="market-mark" src="/admin/assets/favicon.svg" alt="" width="34" height="34">
       <h1>能力市场发布台</h1>
-      <p class="muted">此管理台仅用于本机或 SSH 隧道访问。</p>
+      <p class="muted">请仅通过可信网络访问此管理台，不要直接暴露到公网。</p>
       <form id="login-form" class="market-form">
         <label class="field">管理令牌<input name="token" type="password" autocomplete="current-password" required></label>
         <button class="btn primary" type="submit">登录</button>
@@ -42,7 +42,7 @@
     <main class="market-main" id="market-main">
       <header class="market-top">
         <button class="btn market-menu" id="menu" type="button" aria-controls="market-rail" aria-expanded="false">菜单</button>
-        <span class="badge" id="environment">本机 / SSH 隧道</span>
+        <span class="badge" id="environment">管理会话</span>
         <span class="badge" id="top-index">○ 读取索引</span>
         <span class="market-admin">管理员</span>
         <button class="btn small" id="logout" type="button">退出</button>

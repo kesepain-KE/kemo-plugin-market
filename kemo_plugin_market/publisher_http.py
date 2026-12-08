@@ -113,7 +113,7 @@ class PublisherAdmin(AdminSession, PublisherHandler):
             return
         if target == "session":
             self._method(method, "GET")
-            self._ok({"authenticated": self._session_valid(), "environment": "本机 / SSH 隧道"})
+            self._ok({"authenticated": self._session_valid(), "environment": "管理会话"})
             return
 
         self._require_session()
@@ -262,8 +262,8 @@ def credentials(path=None):
 
 def serve_publisher(root, *, bind="127.0.0.1", port=8100, credentials_path=None, quiet=False,
                     ready=None, server_factory=LimitedServer):
-    if bind != "127.0.0.1":
-        raise StoreError("invalid_bind", "管理服务只允许监听 127.0.0.1")
+    if bind not in {"127.0.0.1", "0.0.0.0"}:
+        raise StoreError("invalid_bind", "管理服务只允许监听 127.0.0.1 或 0.0.0.0")
     token, secret = credentials(credentials_path)
     market = Market(root)
     market.prepare()
@@ -276,8 +276,8 @@ def serve_publisher(root, *, bind="127.0.0.1", port=8100, credentials_path=None,
 
 def serve_submit(root, *, bind="127.0.0.1", port=8101, trust_proxy=False, quiet=False,
                  ready=None, server_factory=LimitedServer):
-    if bind != "127.0.0.1":
-        raise StoreError("invalid_bind", "投稿服务只允许监听 127.0.0.1")
+    if bind not in {"127.0.0.1", "0.0.0.0"}:
+        raise StoreError("invalid_bind", "投稿服务只允许监听 127.0.0.1 或 0.0.0.0")
     read_settings(root)
     inbox = Inbox(root)
     inbox.check_submit_layout()

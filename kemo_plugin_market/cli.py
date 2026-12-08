@@ -110,8 +110,8 @@ def _cmd_verify(args):
 
 def _cmd_admin(args):
     root = _root(args)
-    if args.bind != "127.0.0.1":
-        raise StoreError("invalid_bind", "管理服务只允许监听 127.0.0.1")
+    if args.bind not in {"127.0.0.1", "0.0.0.0"}:
+        raise StoreError("invalid_bind", "管理服务只允许监听 127.0.0.1 或 0.0.0.0")
     if args.mode == "legacy":
         token, secret = credentials(args.credentials)
         serve_admin(root, bind=args.bind, port=args.port, quiet=args.quiet, token=token, session_secret=secret)

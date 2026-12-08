@@ -17,8 +17,8 @@ x-market: &market
   volumes:
     - market-data:/srv/kemo-capability-market
   # Host networking avoids the server's 1Panel raw firewall rule for
-  # loopback-to-container DNAT. Public explicitly binds all interfaces;
-  # admin and submit remain loopback-only in application code.
+  # loopback-to-container DNAT. All three services explicitly bind all
+  # interfaces in the supplied Compose file.
   network_mode: host
 
 services:
@@ -37,7 +37,7 @@ services:
   admin:
     <<: *market
     profiles: ["admin"]
-    command: ["python", "-m", "kemo_plugin_market", "admin", "--root", "/srv/kemo-capability-market", "--port", "8100", "--credentials", "/run/secrets/market_admin_yaml"]
+    command: ["python", "-m", "kemo_plugin_market", "admin", "--root", "/srv/kemo-capability-market", "--bind", "0.0.0.0", "--port", "8100", "--credentials", "/run/secrets/market_admin_yaml"]
     secrets:
       - market_admin_yaml
     depends_on:
@@ -47,7 +47,7 @@ services:
   submit:
     <<: *market
     profiles: ["submit"]
-    command: ["python", "-m", "kemo_plugin_market", "submit", "--root", "/srv/kemo-capability-market", "--port", "8101", "--quiet"]
+    command: ["python", "-m", "kemo_plugin_market", "submit", "--root", "/srv/kemo-capability-market", "--bind", "0.0.0.0", "--port", "8101", "--quiet"]
     depends_on:
       init:
         condition: service_completed_successfully
