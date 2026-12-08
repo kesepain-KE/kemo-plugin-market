@@ -1,0 +1,25 @@
+[Unit]
+Description=Kemo Capability Market public index and packages
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kemo-market-ro
+Group=kemo-market-ro
+WorkingDirectory=/opt/kemo-capability-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/kemo-capability-market/.venv/bin/python -m kemo_plugin_market serve --root /srv/kemo-capability-market/public --port 8099 --quiet
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/srv/kemo-capability-market/public
+InaccessiblePaths=/srv/kemo-capability-market/private /srv/kemo-capability-market/packages /srv/kemo-capability-market/market.yaml
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

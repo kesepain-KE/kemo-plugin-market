@@ -1,114 +1,130 @@
 #!/usr/bin/env bash
-# 在 Debian/Ubuntu 上安装 Kemo 插件市场静态服务。
-#
-#   sudo ./deploy/install.sh
-#
-# 幂等：重复执行只会更新代码与单元文件，不动已有插件包和索引。
-
+# Debian/Ubuntu 能力市场发行安装；--stage 只在指定目录演练，不调用 systemctl。
 set -euo pipefail
+umask 022
 
-APP_DIR=/opt/kemo-market
-MARKET_ROOT=/srv/kemo-plugin-market
-SERVICE=kemo-market
-RUN_USER=kemomarket
-PORT=8099
-SOURCE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+app=/opt/kemo-capability-market
+market=/srv/kemo-capability-market
+cred=/etc/kemo-market-admin.yaml
+units=/etc/systemd/system
+admin_user=kemo-market
+public_user=kemo-market-ro
+services=(kemo-market-public kemo-market-admin kemo-market-submit)
+base=
+stage=
 
-if [[ $EUID -ne 0 ]]; then
-    echo "需要 root 权限运行：sudo $0" >&2
+while (($#)); do
+    case "$1" in
+        --base-url) base="${2:?--base-url 缺少值}"; shift 2 ;;
+        --stage) stage="${2:?--stage 缺少值}"; shift 2 ;;
+        -h|--help)
+            echo "用法：$0 --base-url https://站点根域名 [--stage /安全的隔离目录]"
+            exit 0 ;;
+        *) echo "未知参数：$1" >&2; exit 1 ;;
+    esac
+done
+if [[ -z "$base" ]]; then
+    echo "请用 --base-url 提供公网 HTTPS 根地址" >&2
     exit 1
 fi
 
-echo "==> 检查依赖"
-for module in yaml packaging; do
-    if ! python3 -c "import $module" 2>/dev/null; then
-        echo "缺少 Python 模块 $module，尝试安装"
-        apt-get update -qq
-        # packaging 由 python3-packaging 提供，PyYAML 由 python3-yaml 提供
-        apt-get install -y -qq python3-yaml python3-packaging
-        break
+if [[ -n "$stage" ]]; then
+    stage=$(realpath -m -- "$stage")
+    if [[ "$stage" == / ]]; then
+        echo "--stage 不允许使用根目录" >&2
+        exit 1
     fi
-done
-python3 - <<'PY'
+    app="$stage$app"
+    market="$stage$market"
+    cred="$stage$cred"
+    units="$stage$units"
+    python=python3
+else
+    if [[ $EUID -ne 0 ]]; then
+        echo "需要 root；隔离演练请用 --stage" >&2
+        exit 1
+    fi
+    if systemctl is-active --quiet kemo-market.service; then
+        echo "旧网关服务正在使用 8099。请先安排切换窗口；脚本不会停止或迁移旧服务。" >&2
+        exit 1
+    fi
+    for service in "${services[@]}"; do
+        if systemctl is-active --quiet "$service"; then
+            echo "能力市场服务仍在运行：$service。请在维护窗口先停止三个能力市场服务，再升级代码。" >&2
+            exit 1
+        fi
+    done
+    for user in "$admin_user" "$public_user"; do
+        if ! id -u "$user" >/dev/null 2>&1; then
+            useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$user"
+        fi
+    done
+    python="$app/.venv/bin/python"
+fi
+
+install -d -m 0755 "$app" "$units"
+if [[ -z "$stage" ]]; then
+    if [[ ! -x "$python" ]]; then
+        python3 -m venv "$app/.venv"
+    fi
+    "$python" -m pip --require-virtualenv install -r "$source_dir/requirements.txt"
+    install -d -m 0755 -o "$admin_user" -g "$admin_user" "$market"
+else
+    install -d -m 0755 "$market"
+fi
+python3 "$source_dir/deploy/pack.py" --install-code "$app"
+
+install -d -m 0755 "$(dirname -- "$cred")"
+python3 - "$cred" <<'PY'
+import os
+import secrets
 import sys
-import yaml
-import packaging
-print(f"    Python {sys.version.split()[0]}, PyYAML {yaml.__version__}, packaging {packaging.__version__}")
+
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+except FileExistsError:
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise SystemExit("凭据路径必须是普通文件")
+    os.chmod(path, 0o600)
+    print("保留已有凭据 YAML")
+else:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(f"token: {secrets.token_urlsafe(32)}\nsession_secret: {secrets.token_urlsafe(48)}\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    print("已生成独立的管理令牌及会话密钥")
 PY
 
-echo "==> 创建运行用户 $RUN_USER"
-if ! id -u "$RUN_USER" >/dev/null 2>&1; then
-    useradd --system --no-create-home --shell /usr/sbin/nologin "$RUN_USER"
-    echo "    已创建"
+export PYTHONDONTWRITEBYTECODE=1
+cd "$app"
+if [[ -n "$stage" ]]; then
+    "$python" -m kemo_plugin_market init --root "$market" --base-url "$base"
 else
-    echo "    已存在"
+    runuser -u "$admin_user" -- "$python" -m kemo_plugin_market init --root "$market" --base-url "$base"
 fi
 
-echo "==> 同步代码到 $APP_DIR"
-mkdir -p "$APP_DIR"
-# 只同步包目录，避免把仓库里的示例与测试带到生产目录
-rm -rf "$APP_DIR/kemo_plugin_market"
-cp -r "$SOURCE_DIR/kemo_plugin_market" "$APP_DIR/"
-cp "$SOURCE_DIR/requirements.txt" "$APP_DIR/" 2>/dev/null || true
-find "$APP_DIR/kemo_plugin_market" -name '__pycache__' -type d -prune -exec rm -rf {} +
-chown -R root:root "$APP_DIR"
-chmod -R a+rX "$APP_DIR"
-
-echo "==> 准备内容根 $MARKET_ROOT"
-mkdir -p "$MARKET_ROOT/packages"
-chown -R root:root "$MARKET_ROOT"
-chmod 0755 "$MARKET_ROOT" "$MARKET_ROOT/packages"
-
-if [[ ! -f "$MARKET_ROOT/market.yaml" ]]; then
-    if [[ -f "$SOURCE_DIR/examples/market.yaml" ]]; then
-        cp "$SOURCE_DIR/examples/market.yaml" "$MARKET_ROOT/market.yaml"
-        chmod 0644 "$MARKET_ROOT/market.yaml"
-        echo "    已写入示例 market.yaml，请按实际域名修改 base_url"
-    fi
-else
-    echo "    保留已有 market.yaml"
-fi
-
-echo "==> 安装 systemd 单元"
-install -m 0644 "$SOURCE_DIR/deploy/$SERVICE.service" "/etc/systemd/system/$SERVICE.service"
-systemctl daemon-reload
-systemctl enable "$SERVICE" >/dev/null
-systemctl restart "$SERVICE"
-
-echo "==> 等待服务就绪"
-for _ in $(seq 1 20); do
-    if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/index.json" 2>/dev/null; then
-        break
-    fi
-    # 索引可能尚不存在（还没 build 过），端口能连上也算就绪
-    if ss -tlnH "sport = :$PORT" | grep -q .; then
-        break
-    fi
-    sleep 0.5
+for service in "${services[@]}"; do
+    install -m 0644 "$source_dir/deploy/$service.service" "$units/$service.service"
 done
 
-if systemctl is-active --quiet "$SERVICE"; then
-    echo "    服务运行中：$(systemctl is-active "$SERVICE")"
-else
-    echo "    服务未启动，查看：journalctl -u $SERVICE -n 50 --no-pager" >&2
-    exit 1
+if [[ -n "$stage" ]]; then
+    echo "隔离布局已生成：$stage；未创建账号或启动服务。"
+    exit 0
 fi
 
-echo "==> 监听状态"
-ss -tlnH "sport = :$PORT" || echo "    端口 $PORT 未监听"
-
-cat <<EOF
-
-安装完成。
-
-服务只监听 127.0.0.1:$PORT，必须经反向代理对外暴露。
-反向代理配置见 deploy/nginx-location.conf，三条硬约束：
-  proxy_intercept_errors off / 不要补斜杠 / 不要 try_files 兜底。
-
-生成索引：
-  cd $APP_DIR && python3 -m kemo_plugin_market build --root $MARKET_ROOT
-
-校验已发布的源：
-  python3 -m kemo_plugin_market verify --url https://你的域名
-
-EOF
+systemctl daemon-reload
+systemctl enable "${services[@]}"
+systemctl restart "${services[@]}"
+for _ in $(seq 1 20); do
+    if curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8099/kemo-index.json \
+        && curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8100/admin/api/session \
+        && curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8101/submit/api/config; then
+        echo "三服务已就绪。接入 TLS 与备份恢复流程见 deploy/README.md。"
+        exit 0
+    fi
+    sleep .5
+done
+echo "未确认三服务全部就绪。请运行 systemctl status ${services[*]}。" >&2
+exit 1

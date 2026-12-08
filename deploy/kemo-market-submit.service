@@ -1,0 +1,25 @@
+[Unit]
+Description=Kemo Capability Market third-party intake
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kemo-market
+Group=kemo-market
+WorkingDirectory=/opt/kemo-capability-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/kemo-capability-market/.venv/bin/python -m kemo_plugin_market submit --root /srv/kemo-capability-market --port 8101 --trust-proxy --quiet
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/kemo-capability-market/private/staging /srv/kemo-capability-market/private/submissions /srv/kemo-capability-market/private/market.lock
+InaccessiblePaths=/srv/kemo-capability-market/private/state.json /srv/kemo-capability-market/private/logs /srv/kemo-capability-market/private/staging/admin /srv/kemo-capability-market/packages /srv/kemo-capability-market/public
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

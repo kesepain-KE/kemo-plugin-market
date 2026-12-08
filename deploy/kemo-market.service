@@ -9,7 +9,7 @@ User=kemomarket
 Group=kemomarket
 WorkingDirectory=/opt/kemo-market
 Environment=MARKET_ROOT=/srv/kemo-plugin-market
-ExecStart=/usr/bin/python3 -m kemo_plugin_market serve \
+ExecStart=/usr/bin/python3 -m kemo_plugin_market serve --mode legacy \
     --root /srv/kemo-plugin-market \
     --bind 127.0.0.1 \
     --port 8099 \

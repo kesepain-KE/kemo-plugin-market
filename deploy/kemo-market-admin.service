@@ -1,0 +1,25 @@
+[Unit]
+Description=Kemo Capability Market local publisher administration
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kemo-market
+Group=kemo-market
+WorkingDirectory=/opt/kemo-capability-market
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=market-admin.yaml:/etc/kemo-market-admin.yaml
+ExecStart=/opt/kemo-capability-market/.venv/bin/python -m kemo_plugin_market admin --root /srv/kemo-capability-market --port 8100 --credentials %d/market-admin.yaml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/kemo-capability-market
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
