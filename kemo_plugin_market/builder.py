@@ -2,6 +2,8 @@
 
 单一职责：把"磁盘上有什么包"变成"一份合法的 index.json"，
 输出是确定性的（同样输入永远得到同样字节），便于在版本控制里 diff。
+
+发布状态由 market-state.json 控制：只有 listed 且摘要有效的包进入索引。
 """
 
 from __future__ import annotations
@@ -9,10 +11,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 from packaging.version import Version
 
 from . import config as config_module
+from . import publication
 from .manifest import PackageError, manifest_fields, read_manifest, sha256_of
 from .schema import (
     DEFAULT_CATEGORY,
@@ -34,6 +38,7 @@ class BuildResult:
     payload: str
     packages: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
 
     @property
     def size(self) -> int:
@@ -89,18 +94,98 @@ def _render(document: dict) -> str:
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
-def build(root: Path, *, config: config_module.Config | None = None) -> BuildResult:
-    """生成索引但不写盘。"""
+def _select_packages(
+    state: publication.MarketState,
+    packages_dir: Path,
+    include: Iterable[str] | None,
+    *,
+    warnings: list[str],
+    skipped: list[str],
+) -> list[Path]:
+    selected: list[Path] = []
+
+    def add(name: str, record: publication.PackageRecord, *, explicit: bool) -> None:
+        if record.status != "listed":
+            if explicit or record.status == "error":
+                reason = record.error or f"状态为 {record.status}"
+                warnings.append(f"{name}: {reason}，已排除")
+                skipped.append(name)
+            return
+        path = packages_dir / name
+        if not path.is_file():
+            warnings.append(f"{name}: 文件不存在，已排除")
+            skipped.append(name)
+            return
+        try:
+            digest = sha256_of(path)
+        except OSError as exc:
+            warnings.append(f"{name}: 无法读取文件（{exc}），已排除")
+            skipped.append(name)
+            return
+        if record.sha256 and digest != record.sha256:
+            warnings.append(f"{name}: 文件摘要与发布状态不一致，已排除")
+            skipped.append(name)
+            return
+        selected.append(path)
+
+    if include is not None:
+        for name in sorted({str(item) for item in include}):
+            record = state.packages.get(name)
+            if record is None:
+                warnings.append(f"{name}: 未在发布状态中登记，已排除")
+                skipped.append(name)
+                continue
+            add(name, record, explicit=True)
+    else:
+        for name, record in sorted(state.packages.items()):
+            add(name, record, explicit=False)
+
+        known = set(state.packages)
+        if packages_dir.is_dir():
+            for path in sorted(packages_dir.iterdir(), key=lambda p: p.name):
+                if (
+                    path.is_file()
+                    and path.suffix.lower() == ".zip"
+                    and path.name not in known
+                ):
+                    warnings.append(f"{path.name}: 未在 market-state.json 登记，已忽略")
+
+    return selected
+
+
+def build(
+    root: Path,
+    *,
+    config: config_module.Config | None = None,
+    include: Iterable[str] | None = None,
+    state: publication.MarketState | None = None,
+    persist_state: bool = True,
+) -> BuildResult:
+    """生成索引但不写盘。默认只构建状态为 listed 且摘要有效的包。"""
     root = root.resolve()
     cfg = config if config is not None else config_module.load(root)
 
-    packages = sorted(
-        (p for p in cfg.packages_dir.iterdir() if p.is_file() and p.suffix.lower() == ".zip"),
-        key=lambda p: p.name,
+    if state is None:
+        # strict=True 保持 CLI 首次迁移时的原有行为：非法 ZIP 直接报错。
+        state = publication.load_state(
+            root,
+            cfg.packages_dir,
+            strict=True,
+            use_lock=persist_state,
+            persist=persist_state,
+        )
+
+    warnings: list[str] = []
+    skipped: list[str] = []
+    packages = _select_packages(
+        state,
+        cfg.packages_dir,
+        include,
+        warnings=warnings,
+        skipped=skipped,
     )
 
     entries: list[CatalogEntry] = []
-    warnings: list[str] = []
     seen: dict[tuple[str, str], Path] = {}
 
     for package in packages:
@@ -134,7 +219,13 @@ def build(root: Path, *, config: config_module.Config | None = None) -> BuildRes
             f"索引 {size} 字节超过网关 2 MiB 上限，请减少条目或缩短 summary"
         )
 
-    return BuildResult(entries=entries, payload=payload, packages=packages, warnings=warnings)
+    return BuildResult(
+        entries=entries,
+        payload=payload,
+        packages=packages,
+        warnings=warnings,
+        skipped=skipped,
+    )
 
 
 def write(root: Path, result: BuildResult, *, name: str = "index.json") -> Path:

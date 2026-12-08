@@ -16,12 +16,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import unquote, urlsplit
+
+from .agent_contract import INDEX_MAX, INDEX_NAME, public_filename, read_index
+from .agent_contract.wire import StoreError
+from .fs import plain_stat, read_bounded
 
 DEFAULT_INDEX_NAME = "index.json"
 DEFAULT_PACKAGE_DIR = "packages"
@@ -88,6 +93,40 @@ def _content_type(path: Path, *, index_name: str) -> str:
     return INDEX_CONTENT_TYPE if path.name == index_name else PACKAGE_CONTENT_TYPE
 
 
+class CapabilityRoutes:
+    """只允许直接访问当前索引实际引用的不可变包。"""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.names = set()
+        self.stat_key = None
+        self.lock = threading.Lock()
+
+    def resolve(self, path: str) -> Path | None:
+        index = self.root / INDEX_NAME
+        try:
+            if path == "/" + INDEX_NAME:
+                plain_stat(index)
+                return index
+            if not re.fullmatch(r"/packages/[a-z0-9_+!.\-]+\.zip", path):
+                return None
+            info = plain_stat(index)
+            key = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+            with self.lock:
+                if self.stat_key != key:
+                    entries = read_index(read_bounded(index, INDEX_MAX))
+                    self.names = {public_filename(row["id"], row["version"]) for row in entries}
+                    self.stat_key = key
+                if path.removeprefix("/packages/") not in self.names:
+                    return None
+            candidate = self.root.joinpath(*path[1:].split("/"))
+            plain_stat(candidate.parent, directory=True)
+            plain_stat(candidate)
+            return candidate
+        except (OSError, ValueError, StoreError):
+            return None
+
+
 class MarketHandler(BaseHTTPRequestHandler):
     """只读文件服务。禁用一切写方法，避免出现隐式上传口。"""
 
@@ -100,10 +139,17 @@ class MarketHandler(BaseHTTPRequestHandler):
     index_name: str = DEFAULT_INDEX_NAME
     package_dir: str = DEFAULT_PACKAGE_DIR
     quiet: bool = False
+    routes: CapabilityRoutes | None = None
+
+    def setup(self):
+        self.request.settimeout(15)
+        super().setup()
 
     def _send_plain(self, status: int, body: bytes, *, head: bool) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ERROR_CONTENT_TYPE)
+        if status == 405:
+            self.send_header("Allow", "GET, HEAD")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -112,7 +158,14 @@ class MarketHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _method_not_allowed(self) -> None:
+        self.close_connection = True
         self._send_plain(405, b'{"error":"method not allowed"}', head=False)
+
+    def send_error(self, code, message=None, explain=None):
+        if code == 501:
+            self._method_not_allowed()
+        else:
+            super().send_error(code, message, explain)
 
     do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _method_not_allowed
 
@@ -123,38 +176,39 @@ class MarketHandler(BaseHTTPRequestHandler):
         self._serve(head=False)
 
     def _serve(self, *, head: bool) -> None:
-        target = resolve_path(
-            self.root,
-            self.path,
-            index_name=self.index_name,
-            package_dir=self.package_dir,
-        )
-        if target is None:
+        try:
+            if self.routes is not None:
+                given = self.requestline.split()[1]
+                target = self.routes.resolve(given)
+            else:
+                target = resolve_path(self.root, self.path, index_name=self.index_name, package_dir=self.package_dir)
+            if target is None:
+                raise FileNotFoundError
+            handle = target.open("rb")
+        except (OSError, ValueError):
             self._send_plain(404, b'{"error":"not found"}', head=head)
             return
 
         try:
-            size = target.stat().st_size
-        except OSError:
-            self._send_plain(404, b'{"error":"not found"}', head=head)
-            return
+            with handle:
+                size = os.fstat(handle.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", _content_type(target, index_name=self.index_name))
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                if not head:
+                    while chunk := handle.read(CHUNK_BYTES):
+                        self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
 
-        self.send_response(200)
-        self.send_header("Content-Type", _content_type(target, index_name=self.index_name))
-        self.send_header("Content-Length", str(size))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        if head:
-            return
-
-        try:
-            with target.open("rb") as handle:
-                while chunk := handle.read(CHUNK_BYTES):
-                    self.wfile.write(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            # 客户端提前断开属于正常现象，不污染日志
-            pass
+    def log_request(self, code="-", size="-"):
+        if self.routes is None:
+            super().log_request(code, size)
+        elif not self.quiet:
+            print(f"kemo-market-public HTTP {code}", flush=True)
 
     def log_message(self, fmt: str, *args) -> None:
         if self.quiet:
@@ -186,11 +240,18 @@ def serve(
     index_name: str = DEFAULT_INDEX_NAME,
     package_dir: str = DEFAULT_PACKAGE_DIR,
     quiet: bool = False,
+    capability: bool = False,
     ready: threading.Event | None = None,
     server_factory: type[ThreadingHTTPServer] = ThreadingHTTPServer,
 ) -> None:
     """前台运行服务，直到收到 KeyboardInterrupt。"""
-    root = root.resolve()
+    if capability:
+        if bind != "127.0.0.1" or index_name != INDEX_NAME or package_dir != DEFAULT_PACKAGE_DIR:
+            raise ValueError("能力市场公网服务只允许回环与固定索引、包路径")
+        root = root.absolute()
+        plain_stat(root, directory=True)
+    else:
+        root = root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"内容根不存在：{root}")
 
@@ -202,14 +263,18 @@ def serve(
             "index_name": index_name,
             "package_dir": package_dir,
             "quiet": quiet,
+            "routes": CapabilityRoutes(root) if capability else None,
         },
     )
 
     httpd = server_factory((bind, port), handler)
     httpd.daemon_threads = True
     try:
-        print(describe_index(root / index_name), flush=True)
-        print(f"kemo-plugin-market 监听 {bind}:{port} 内容根={root}", flush=True)
+        if capability:
+            print(f"能力市场公网索引：{index_name}", flush=True)
+        else:
+            print(describe_index(root / index_name), flush=True)
+        print(f"kemo-plugin-market 监听 {bind}:{httpd.server_address[1]} 内容根={root}", flush=True)
         if ready is not None:
             ready.set()
         httpd.serve_forever()

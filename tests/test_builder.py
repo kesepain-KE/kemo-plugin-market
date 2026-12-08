@@ -193,3 +193,24 @@ def test_url_uses_filename_not_id(market_root: Path):
     entry = build(market_root).entries[0]
     assert entry.url.endswith("/packages/renamed-package.zip")
     assert path.name in entry.url
+
+def test_build_without_persist_does_not_write_state(market_root: Path):
+    """build --check / --dry-run 只读：不能借迁移写出 market-state.json。"""
+    write_package(market_root / "packages")
+    result = build(market_root, persist_state=False)
+    assert len(result.entries) == 1
+    assert not (market_root / "market-state.json").exists()
+    assert not (market_root / ".market-state.lock").exists()
+
+def test_build_ignores_unregistered_zip_after_state_exists(market_root: Path):
+    write_package(market_root / "packages", filename="first.zip")
+    assert len(build(market_root).entries) == 1
+
+    write_package(
+        market_root / "packages",
+        {**MINIMAL_MANIFEST, "version": "1.0.1"},
+        filename="second.zip",
+    )
+    result = build(market_root)
+    assert [entry.url.rsplit("/", 1)[-1] for entry in result.entries] == ["first.zip"]
+    assert any("second.zip" in warning and "未在 market-state.json 登记" in warning for warning in result.warnings)
