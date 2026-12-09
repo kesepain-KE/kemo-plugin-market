@@ -172,6 +172,8 @@ The default contract targets the Kemo Agent 2.1 capability market:
 - Public index: `kemo-index.json` with `schema_version` and `packages[]`;
 - Package manifest: `kemo-package.json` inside the ZIP;
 - Component packages: `components/*.zip`;
+- Tags: the index and package manifest must agree after deduplication. The Other tag can be combined with existing capability types;
+- Read-only methods: a single-component knowledge or skill package tagged Other (`其他`) can use `method.document` to identify a UTF-8 `.md` or `.txt` file inside its component (up to 64 KiB). The public index carries metadata only. Tool declarations confer no permissions. Indexes containing methods require an Agent 2.2.0 build that recognizes the field;
 - Separate normal and secret question schemas;
 - Secrets restricted to the package-specific `private/` data directory.
 

@@ -68,14 +68,25 @@ globalThis.marketUI = (() => {
     node.classList.toggle("market-status-error", error);
   };
 
+  function methodPreview(pkg) {
+    if (!pkg.method) return null;
+    return el("details", {},
+      el("summary", {}, "方法文档（只读，不安装、不执行）"),
+      pairs([["正文", pkg.method.document], ["作者声明的工具（未授权）", pkg.method.tools.join("、") || "无"],
+        ["作者声明的工具调用上限", pkg.method.max_tool_calls], ["作者声明的时限", pkg.method.timeout_seconds + " 秒"]]),
+      el("pre", { class: "market-method-text" }, pkg.method_text));
+  }
+
   function packagePreview(pkg) {
     return [
       el("h2", {}, pkg.name + " · " + pkg.version),
       pairs([["类型", kind(pkg.primary_kind)], ["作用域", pkg.supported_scopes.join("、")],
-        ["权限", pkg.permissions.join("、") || "未声明"], ["网络域", pkg.network_domains.join("、") || "未声明"]]),
+        ["标签", (pkg.tags || []).join("、")], ["权限", pkg.permissions.join("、") || "未声明"],
+        ["网络域", pkg.network_domains.join("、") || "未声明"]]),
+      methodPreview(pkg),
       list(pkg.warnings || [], "没有静态校验警告"),
     ];
   }
 
-  return { find, el, request, status, kind, button, link, list, when, pairs, feedback, packagePreview };
+  return { find, el, request, status, kind, button, link, list, when, pairs, feedback, packagePreview, methodPreview };
 })();

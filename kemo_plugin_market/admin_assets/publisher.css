@@ -112,3 +112,4 @@
   .market-version-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .market-version-table td { padding: 2px 0; border: 0; }
 }
+.market-method-text { max-height: 56vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

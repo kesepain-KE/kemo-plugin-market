@@ -1,7 +1,7 @@
 "use strict";
 
 (() => {
-  const { find, el, request, status, kind, button, link, list, when, pairs, feedback, packagePreview } = marketUI;
+  const { find, el, request, status, kind, button, link, list, when, pairs, feedback, packagePreview, methodPreview } = marketUI;
   const api = (path, options) => request("/admin/api", path, options);
   const content = find("#content");
   const notice = find("#feedback");
@@ -291,10 +291,12 @@
     const result = panel("校验结果", [
       el("p", {}, validation.errors.length ? "× 静态校验失败" : "✓ 静态校验通过"),
       validation.errors.length ? list(validation.errors) : null,
-      pairs([["作用域", (validation.supported_scopes || []).join("、")], ["权限", (validation.permissions || []).join("、") || "未声明"],
+      pairs([["作用域", (validation.supported_scopes || []).join("、")], ["标签", (validation.tags || []).join("、")],
+        ["权限", (validation.permissions || []).join("、") || "未声明"],
         ["网络域", (validation.network_domains || []).join("、") || "未声明"], ["兼容范围", validation.compatibility],
         ["依赖", (validation.dependencies || []).join("、")]]),
       el("h3", {}, "组件"), list(components, "无可展示组件"),
+      methodPreview(validation),
       el("h3", {}, "警告"), list(validation.warnings),
     ], "wide");
     const questions = Object.entries(validation.questions?.properties || {}).map(([field, value]) =>

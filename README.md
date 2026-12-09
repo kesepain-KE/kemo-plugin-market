@@ -172,6 +172,8 @@ python -m kemo_plugin_market verify --local --url http://127.0.0.1:8099/kemo-ind
 - 公网索引：`kemo-index.json`，顶层包含 `schema_version` 与 `packages[]`；
 - 包清单：ZIP 中的 `kemo-package.json`；
 - 组件包：`components/*.zip`；
+- 标签：索引和包内清单的 `tags` 去重后须一致；「其他」可与已有能力类型组合；
+- 只读方法：带「其他」标签的单组件知识库或技能包可用 `method.document` 指向组件内的 UTF-8 `.md` 或 `.txt`（最多 64 KiB）。公网索引只发布元数据，工具声明不授予执行权限。含方法的索引须配套支持该字段的 Agent 2.2.0；
 - 普通问卷与密钥问卷分开声明；
 - 密钥只能写入包专属的 `private/` 数据目录。
 
