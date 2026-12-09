@@ -17,12 +17,12 @@ from .archives import (
     _targets, archive_path, component_target, unwrap, zip_files,
 )
 from .domains import AgentError, InvalidRequestError, MessagePluginError, PluginManifestError, validate_component
-from .wire import ID, IndexEntry, Manifest, StoreError, digest, dumps, match_index, model, object_from, questions
+from .wire import ID, IndexEntry, Manifest, StoreError, digest, dumps, match_index, method_document, model, object_from, questions
 
 INDEX_NAME = "kemo-index.json"
 INDEX_MAX = 2 * 1024 * 1024
 MAX_ENTRIES = 500
-CONTRACT_VERSION = "agent-market-v1-20261208-local"
+CONTRACT_VERSION = "agent-market-v1-20261209-local"
 _LINKS = ("source_url", "readme_url", "issues_url", "privacy_url")
 _CREDENTIAL_QUERY = re.compile(r"token|password|secret|credential|(?:api|access)[_-]?key|signature|authorization|^key$", re.I)
 _KEY_ARMOR = re.compile(rb"(?m)^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[ \t\r]*$")
@@ -101,6 +101,7 @@ class Package:
     secret: dict
     targets: dict
     warnings: tuple[str, ...]
+    method_text: str | None = None
 
     def brief(self) -> dict:
         return self.manifest.model_dump(include={"id", "version", "name", "primary_kind"})
@@ -115,10 +116,13 @@ class Package:
                         for name, item in self.targets.items() if item["secret"]],
             "errors": [],
             "warnings": list(self.warnings),
+            **({"method_text": self.method_text} if self.method_text is not None else {}),
         }
 
     def entry(self, base_url: str, published_at: str) -> dict:
         fields = self.manifest.model_dump(include=set(IndexEntry.model_fields), exclude_none=True)
+        if not fields["tags"]:
+            del fields["tags"]
         name = public_filename(self.manifest.id, self.manifest.version)
         fields.update(
             summary=self.manifest.name,
@@ -163,6 +167,7 @@ def inspect_package(raw: bytes, *, entry: dict | None = None) -> Package:
     targets = _targets(manifest, normal, secret)
     _secret_files(files, schemas=(manifest.questions_schema, manifest.secret_questions_schema))
     seen, used, size, count = set(), set(), 0, 0
+    method_text = None
     with TemporaryDirectory(prefix="kemo-market-validate-") as tmp:
         for i, component in enumerate(manifest.components):
             try:
@@ -180,6 +185,9 @@ def inspect_package(raw: bytes, *, entry: dict | None = None) -> Package:
                 )
                 _inventory_paths(data, component.kind)
                 _secret_files(data)
+                if manifest.method:
+                    archive_path(manifest.method.document)
+                    method_text = method_document(manifest.method, data)
                 count += len(data)
                 size += sum(map(len, data.values()))
                 directory = Path(tmp) / str(i) / component.name
@@ -200,7 +208,8 @@ def inspect_package(raw: bytes, *, entry: dict | None = None) -> Package:
                 raise StoreError("manifest_mismatch", f"components.{i} ({component.name})：清单 YAML 无效") from None
     if any(name.startswith("components/") and name.endswith(".zip") and name not in used for name in files):
         raise StoreError("manifest_mismatch", "components/ 中包含未声明的组件 ZIP")
-    warnings = ["静态校验不证明包代码安全；请审核权限及来源。"]
+    warnings = ["方法文档只供查看，不会安装或自动执行。" if manifest.method
+                else "静态校验不证明包代码安全；请审核权限及来源。"]
     if manifest.dependencies:
         warnings.append("依赖项须由发布者确认同源版本可用。")
-    return Package(manifest, checksum, normal, secret, targets, tuple(warnings))
+    return Package(manifest, checksum, normal, secret, targets, tuple(warnings), method_text)

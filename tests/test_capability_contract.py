@@ -27,7 +27,7 @@ def replace_member(raw, name, value):
     return archive(files)
 
 
-def make_kind(kind, *, python="", files=None):
+def make_kind(kind, *, python="", files=None, change=None):
     name = "golden"
     anchors = {
         "knowledge": ({"chapter.md": "# Golden fixture"}, "shared", "knowledge/share/store"),
@@ -61,10 +61,50 @@ def make_kind(kind, *, python="", files=None):
         "components": [{"kind": actual, "name": name, "scope": scope, "source": "components/main.zip",
                         "target": f"{root}/{name}"}],
     }
-    return archive({"kemo-package.json": document(manifest), "components/main.zip": archive({**members, **(files or {})})})
+    return archive({"kemo-package.json": document({**manifest, **(change or {})}),
+                    "components/main.zip": archive({**members, **(files or {})})})
 
 
 KINDS = ("knowledge", "agent", "tool", "skill", "sense", "expand", "message_route", "super_workflow")
+METHOD_TEXT = "# 现场记录方法\n\n按日期整理示例笔记。"
+
+
+def method_sample():
+    return make_kind("skill", files={"METHOD.md": METHOD_TEXT}, change={
+        "tags": ["其他", "记录", "其他"], "method": {"document": "METHOD.md", "tools": ["file"]},
+    })
+
+
+def test_method_contract_checks_declared_identity_and_keeps_text_out_of_the_index():
+    raw = method_sample()
+    package = inspect_package(raw)
+    entry = package.entry(BASE, AT)
+    assert entry["tags"] == ["其他", "记录"]
+    assert entry["method"]["tools"] == ["file"]
+    assert "method_text" not in entry
+    assert package.review()["method_text"] == METHOD_TEXT
+    assert inspect_package(raw, entry={**entry, "tags": ["记录", "其他"]}).method_text == METHOD_TEXT
+    for change in ({"tags": ["其他"]}, {"method": {**entry["method"], "timeout_seconds": 600}}):
+        with pytest.raises(StoreError, match="标签或方法不一致"):
+            inspect_package(raw, entry={**entry, **change})
+    assert "method" not in inspect_package(field_notes()).entry(BASE, AT)
+
+
+@pytest.mark.parametrize(("kind", "tags", "document", "files", "tools"), [
+    ("skill", ["其他"] * 21, "METHOD.md", {"METHOD.md": METHOD_TEXT}, []),
+    ("skill", ["其他", "坏\n标签"], "METHOD.md", {"METHOD.md": METHOD_TEXT}, []),
+    ("skill", ["记录"], "METHOD.md", {"METHOD.md": METHOD_TEXT}, []),
+    ("tool", ["其他"], "METHOD.md", {"METHOD.md": METHOD_TEXT}, []),
+    ("skill", ["其他"], "METHOD.md", {"METHOD.md": METHOD_TEXT}, ["subagent_dispatch"]),
+    ("skill", ["其他"], "../METHOD.md", {"METHOD.md": METHOD_TEXT}, []),
+    ("skill", ["其他"], "METHOD.md", {}, []),
+    ("skill", ["其他"], "METHOD.md", {"METHOD.md": "\n".join(map(str, range(20000)))}, []),
+    ("skill", ["其他"], "METHOD.md", {"METHOD.md": b"not\x00text"}, []),
+    ("skill", ["其他"], "credentials/guide.md", {"credentials/guide.md": METHOD_TEXT}, []),
+])
+def test_method_and_tag_validation_rejects_invalid_packages(kind, tags, document, files, tools):
+    with pytest.raises(StoreError):
+        inspect_package(make_kind(kind, files=files, change={"tags": tags, "method": {"document": document, "tools": tools}}))
 
 
 @pytest.mark.parametrize("kind", KINDS)

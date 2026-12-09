@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from jsonschema import Draft202012Validator, SchemaError
@@ -22,6 +23,10 @@ SCOPES = {
 }
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 SHA = re.compile(r"[a-f0-9]{64}")
+OTHER_TAG = "其他"
+METHOD_BYTES = 64 * 1024
+_METHOD_SECRET = re.compile(r"^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:[._ -]|$)", re.I)
+_PRIVATE_KEY = re.compile(rb"(?m)^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[ \t\r]*$")
 
 
 class StoreError(RuntimeError):
@@ -70,6 +75,51 @@ class Developer(Model):
     avatar_url: str | None = None
 
 
+def normalize_tags(tags: list[str]) -> list[str]:
+    if len(tags) > 20 or any(not 1 <= len(tag) <= 40 or tag != tag.strip() or not tag.isprintable() for tag in tags):
+        raise ValueError("标签须为 1～40 个可见字符，最多 20 个")
+    return list(dict.fromkeys(tags))
+
+
+class MethodSpec(Model):
+    document: str = Field(min_length=1, max_length=240)
+    # Optional publisher declarations, never tool permissions.
+    tools: list[Literal["shell", "file", "network"]] = Field(default_factory=list, max_length=3)
+    max_tool_calls: int = Field(default=24, ge=1, le=80)
+    timeout_seconds: int = Field(default=900, ge=60, le=3600)
+    requires_tool_evidence: bool = True
+
+    @field_validator("document")
+    @classmethod
+    def check_document(cls, value):
+        if (PurePosixPath(value).suffix.casefold() not in {".md", ".txt"} or "\\" in value or ":" in value
+                or any(not part or part.startswith(".") or not part.isprintable() for part in value.split("/"))):
+            raise ValueError("方法正文须指向组件内的 Markdown 或文本文件")
+        return value
+
+    @field_validator("tools")
+    @classmethod
+    def check_tools(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("方法工具声明不能重复")
+        return sorted(value)
+
+
+def method_document(method: MethodSpec, files: dict[str, bytes]) -> str:
+    raw = files.get(method.document)
+    if raw is None or len(raw) > METHOD_BYTES:
+        raise StoreError("manifest_mismatch", "方法正文缺失或超过 64 KiB")
+    if any(_METHOD_SECRET.search(part) for part in method.document.split("/")) or _PRIVATE_KEY.search(raw):
+        raise StoreError("package_invalid", "方法正文不能来自凭据文件或包含私钥")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise StoreError("package_invalid", "方法正文必须是 UTF-8 文本") from None
+    if not text.strip() or any((ord(c) < 32 and c not in "\r\n\t") or 127 <= ord(c) <= 159 for c in text):
+        raise StoreError("package_invalid", "方法正文为空或包含非文本内容")
+    return text
+
+
 class PackageIdentity(Model):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     name: str = Field(min_length=1, max_length=160)
@@ -84,6 +134,13 @@ class PackageIdentity(Model):
     license: str | None = Field(default=None, max_length=120)
     source_url: str | None = None
     network_domains: list[str] = Field(default_factory=list, max_length=32)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    method: MethodSpec | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def check_tags(cls, values):
+        return normalize_tags(values)
 
     @field_validator("version")
     @classmethod
@@ -114,6 +171,9 @@ class PackageIdentity(Model):
     def check_scopes(self):
         if len(set(self.supported_scopes)) != len(self.supported_scopes) or not set(self.supported_scopes) <= set(SCOPES[self.primary_kind]):
             raise ValueError("能力类型不支持声明的作用域")
+        if self.method and (OTHER_TAG not in self.tags or self.primary_kind not in {"knowledge", "skill"}
+                            or set(self.kinds) - {self.primary_kind}):
+            raise ValueError("方法须使用「其他」标签，且只能声明一种知识库或技能类型")
         return self
 
 
@@ -125,7 +185,6 @@ class IndexEntry(PackageIdentity):
     downloads: int | None = Field(default=None, ge=0, le=2**53 - 1)
     published_at: str | None = Field(default=None, max_length=40)
     images: list[str] = Field(default_factory=list, max_length=8)
-    tags: list[str] = Field(default_factory=list, max_length=20)
     readme_url: str | None = None
     issues_url: str | None = None
     privacy_url: str | None = None
@@ -178,6 +237,12 @@ class Manifest(PackageIdentity):
     persistent_paths: list[str] = Field(default_factory=list, max_length=24)
     restart_required: bool = False
 
+    @model_validator(mode="after")
+    def check_method_component(self):
+        if self.method and (len(self.components) != 1 or self.components[0].kind != self.primary_kind):
+            raise ValueError("方法须声明一个与主类型一致的组件")
+        return self
+
     @field_validator("dependencies")
     @classmethod
     def check_dependencies(cls, values):
@@ -208,6 +273,9 @@ def match_index(entry: dict, manifest: Manifest) -> None:
             raise StoreError("manifest_mismatch", "索引与包内声明的类型、作用域或权限不一致")
     if entry.get("network_domains") and set(entry["network_domains"]) != set(manifest.network_domains):
         raise StoreError("manifest_mismatch", "索引与包内声明的网络域名不一致")
+    method = manifest.method.model_dump() if manifest.method else None
+    if set(entry.get("tags", [])) != set(manifest.tags) or entry.get("method") != method:
+        raise StoreError("manifest_mismatch", "索引与包内声明的标签或方法不一致")
 
 
 def compatible(entry: dict, version: Version) -> bool:

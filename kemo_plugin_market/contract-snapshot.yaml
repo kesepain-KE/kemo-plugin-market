@@ -1,16 +1,16 @@
-version: agent-market-v1-20261208-local
+version: agent-market-v1-20261209-local
 source_commit: null
 workspace_head: c594d2a
 sources:
-  store/runtime/contracts.py: 42e9e5054b89f543d0c5f9f8e1da6db5a9056d78dbea04eadb97b24fd9b14621
-  store/runtime/packages.py: 5d6e39ea92e1d174efd7f94d3710a5a2f4d375b6e1d9926389987ef220fbf9f1
-  store/runtime/catalog.py: 0cacb7f0cee43d84f7f1ad31350e6ae35ddb38f8fd16300dcec338436460445b
-  store/runtime/network.py: 19cf74b08c9673b87dca66daf8ac2cfb4b40a4e267fe91cfb68dd49513ec02de
+  store/runtime/contracts.py: 3d73d6309e378008873288385aaca15969abc093cfdaaf49d726aed91ca2b377
+  store/runtime/packages.py: a5d8f2e3df540fbbda9f125c02a26196e1b67b19262749c5c39d64ff7cad30d1
+  store/runtime/catalog.py: a5027cf68c2a826fd1c0eb38ac24700d07aac288fac311fff676e7ec0a08c426
+  store/runtime/network.py: 795530a3bd8c512b05423a94a6afa2dd3bf952b197225579b8d1c4fad97cc7ba
   web/constants.py: 69afecf398894ca17ff08d2aead4023665c9da83caa37f4b18bd0afa32782dbd
   web/services/_paths.py: 696ae5e6b26f663e505cd336c2f79db99c4270e21b69a7a3e75272cae39825d4
   run/config/markdown.py: 5418967541d0af6c048842d530e47478323d7e5a3cc5fb22728ce08eaa42616a
   run/config/prompt_source_helpers.py: a35eec9a086ca71e4d4a89e05c198fd8ff49f2e859610324e1d3937f62ba564b
-  agents/_runtime/schema.py: 32ef2caa9730a1cf16d37a5b1fb725f17c5e8bf000f5c9bb4ae3e7563dfafb3b
+  agents/_runtime/schema.py: 901fadb08c0595b7816b5917e57e86397529d5299f02b106d1d44ebc5e8adb6c
   plugins/manifest.py: c15321f6b83ef81c4393686405667010dddf671c422de63c068562de30c98522
   run/modules/errors.py: 7445b803111fd6c24030dfa9a1a18761122bc68fcbf9e606e32d231d643a739c
   run/modules/spec.py: 34eb48f39efdd2737953443bda5d0c04df3258b09853633a108c94d2fe2e4d59

@@ -23,6 +23,7 @@ spec = importlib.util.spec_from_file_location("publisher_agent_fixture", agent /
 fixtures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixtures)
 host = fixtures.host
+market_app = fixtures.market_app
 ALICE = fixtures.ALICE
 URL = "https://market.example.com/kemo-index.json"
 
@@ -35,8 +36,8 @@ from store.runtime.state import State
 from examples.build_sample import field_notes
 from kemo_plugin_market.agent_contract import INDEX_NAME
 from kemo_plugin_market.server import serve
-from test_capability_contract import KINDS, make_kind
-from test_capability_market import Client, market, release, listener
+from test_capability_contract import KINDS, METHOD_TEXT, make_kind, method_sample
+from test_capability_market import Client, approve, market, pending, release, listener
 
 
 def test_pinned_inputs_and_agent_golden(tmp_path):
@@ -65,7 +66,7 @@ def test_publisher_to_agent_install_update_uninstall_and_unpublish(market, host,
     with listener(serve, market.public, index_name=INDEX_NAME, capability=True) as port:
         published = Client(port)
 
-        def fetch(url, limit, *, size_code):
+        def fetch(url, limit, *, size_code, source_url):
             parts = urlsplit(url)
             assert parts.scheme == "https" and parts.netloc == "market.example.com"
             code, raw, _ = published.call(parts.path)
@@ -124,3 +125,33 @@ def test_publisher_to_agent_install_update_uninstall_and_unpublish(market, host,
                           "answers": {"tone": "fixture"}})
         assert reply.status_code == 409 and reply.json()["error"]["code"] == "permission_changed"
         assert ("/packages/field-notes-1.0.0.zip", 200) in recorded and ("/packages/field-notes-1.1.0.zip", 200) in recorded
+
+
+def test_published_method_is_filterable_and_only_previews_text(market, host):
+    http, consumer, provider, peers = host
+    ok = fixtures.ok
+    raw = method_sample()
+    ident, revision = pending(market, raw=raw)
+    assert market.submission(ident)["submission"]["validation"]["method_text"] == METHOD_TEXT
+    market.change_publication("golden", "1.0.0", publish=True, revision=approve(market, ident, revision))
+    market.build()
+    index = (market.public / INDEX_NAME).read_bytes()
+    [entry] = read_index(index, URL)
+    assert entry["tags"] == ["其他", "记录"] and entry["method"]["document"] == "METHOD.md"
+    assert METHOD_TEXT.encode() not in index and b"method_text" not in index
+    peers.documents.update({URL: index, entry["package_url"]: raw})
+    source = fixtures.add(http, url=URL)["id"]
+    params = [("tags", "其他"), ("tags", "记录"), ("kinds", "skill")]
+    assert [row["id"] for row in ok(http.get(ALICE + "/catalog", params=params))["packages"]] == ["golden"]
+    assert not ok(http.get(ALICE + "/catalog", params=[*params, ("tags", "不匹配")]))["packages"]
+    assert not ok(http.get(ALICE + "/catalog", params={"tags": "其他", "kinds": "tool"}))["packages"]
+    path = f"{ALICE}/packages/{source}/golden/method"
+    method = ok(http.get(path, params={"version": "1.0.0"}))
+    assert method["text"] == METHOD_TEXT and method["sha256"] == entry["sha256"]
+    assert fixtures.preview(http, source, "golden").json()["error"]["code"] == "method_read_only"
+    reply = http.post(ALICE + "/packages/local/preview", files={"file": ("method.zip", raw)})
+    assert reply.json()["error"]["code"] == "method_read_only"
+    assert not ok(http.get(ALICE + "/tasks"))["tasks"]
+    assert not ok(http.get(ALICE + "/installations"))["installations"]
+    assert not provider.requests
+    assert not (consumer.state.root / "users/alice/user_skills").exists()
